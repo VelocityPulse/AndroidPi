@@ -68,6 +68,7 @@ Format: symptom → cause → workaround. Confidence in parentheses when the cau
 - **Sensors**: `/sys/class/thermal/thermal_zone*` (types BIG, LITTLE, G3D, ac, battery), `/proc/net/wireless` (quality out of 70), `battery/current_now` in mA and `voltage_now` in µV.
 - **Inputs**: `gpio_keys` (power = 116, volume) and `sec_touchscreen`. Ignore key releases and EV_SYN, otherwise the screen turns back on right after the press that turns it off. elogind already has `HandlePowerKey=ignore`.
 - **`pkill -f pattern` over SSH with sudo** also kills its own command if it contains the pattern. Use a PID file (`/run/status-screen.pid`).
+- **`status-screenshot` returns as soon as `screenshot.png` is written**; `screenshot-2.png`, `-dim.png` and `-menu.png` land about a second later. Copying right away picks up the previous run's files. → Wait a couple of seconds, or check the timestamps, before copying.
 
 - **"Processes" page (htop style)**: swipe horizontally, or volume up/down, to change page. The gesture is read from `sec_touchscreen` (ABS_MT_POSITION_X, end of contact = TRACKING_ID -1 or BTN_TOUCH 0), with a scale taken from `EVIOCGABS`.
 - **Ghost processes after debugging**: the initramfs probe (`busybox ash /init`, not PID 1) survives switch_root and writes to CACHE every second (75% CPU), and a `dd` to `/dev/fb0` started without pan was running at 140% CPU. → Always remove probes from final boot images. Writing to fb0 with `dd` is a no-go: use mmap and pan.
