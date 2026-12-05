@@ -1,56 +1,56 @@
 # Android Pi
 
-Recycler de vieux téléphones Android, branchés en permanence, en petites machines Linux : un serveur accessible en SSH, et éventuellement un écran d'information (état du système, météo, album photo).
+Turn old Android phones, permanently plugged in, into small Linux machines: a server reachable over SSH, and optionally an information screen (system status, weather, photo album).
 
-Principes :
+Principles:
 
-- **Quitter Android complètement** : [postmarketOS](https://postmarketos.org) (renommé Nura en 2026), une distribution Linux basée sur Alpine, installée sans interface graphique.
-- **Préserver la batterie** d'un téléphone toujours branché : la charge est plafonnée par logiciel (coupure vers 55 %, reprise vers 45 %), sans prise connectée.
-- Tout est fait légalement, sur du matériel dont le bootloader se déverrouille officiellement.
+- **Leave Android completely**: [postmarketOS](https://postmarketos.org) (renamed Nura in 2026), an Alpine-based Linux distribution, installed without a graphical interface.
+- **Preserve the battery** of a phone that is always plugged in: charging is capped in software (cut off around 55%, resumed around 45%), without a smart plug.
+- Everything is done legally, on hardware whose bootloader can be officially unlocked.
 
-## Appareils
+## Devices
 
-| Appareil | Dossier | État |
+| Device | Folder | State |
 |---|---|---|
-| Samsung Galaxy A20e (SM-A202F, Exynos 7884) | [`devices/samsung-a20e/`](devices/samsung-a20e/) | postmarketOS démarre, Wi-Fi, SSH, limite de charge et écran d'état fonctionnent. Port pas encore propre (voir [état](devices/samsung-a20e/notes/etat.md)). |
-| Samsung Galaxy S20 FE | — | Pas encore commencé. |
+| Samsung Galaxy A20e (SM-A202F, Exynos 7884) | [`devices/samsung-a20e/`](devices/samsung-a20e/) | postmarketOS boots; Wi-Fi, SSH, charge limit and status screen work. Port not clean yet (see [state](devices/samsung-a20e/notes/state.md)). |
+| Samsung Galaxy S20 FE | — | Not started yet. |
 
-## Organisation du dépôt
+## Repository layout
 
 ```
-docs/                       Connaissances transverses, valables pour tous les appareils
-  conclusions.md            Synthèse des recherches : pourquoi postmarketOS, quels téléphones, la charge
-  outillage-pc.md           Outils côté PC (WSL, pmbootstrap, Heimdall, usbipd…)
-  verifier-limite-charge.md Comment vérifier qu'un modèle permet de plafonner la charge
-services/                   Services OpenRC réutilisables d'un appareil à l'autre
-  charge-limit/             Plafond de charge (batt_slate_mode des noyaux Samsung)
-  status-screen/            Écran d'état tactile (batterie, réseau, système, processus)
-  fb-refresh/               Rafraîchissement du framebuffer Samsung (remplacé par status-screen)
-devices/<appareil>/         Un dossier par téléphone
-  README.md                 Index de l'appareil
-  notes/                    Notes d'investigation (voir ci-dessous)
-  pmaports/                 Paquets postmarketOS du port (device-*, linux-*)
-  scripts/                  Scripts de construction, de flash et de débogage
-  logs/                     Journaux récupérés du téléphone (texte ; bruts dans logs/raw/)
-  screenshots/              Captures de l'écran du téléphone
-  local/                    Firmware, images, binaires : jamais versionné (voir .gitignore)
-tools/                      Outils PC binaires (Heimdall, Bifrost) : jamais versionné
+docs/                       Cross-cutting knowledge, valid for all devices
+  conclusions.md            Research summary: why postmarketOS, which phones, charging
+  pc-tooling.md             PC-side tools (WSL, pmbootstrap, Heimdall, usbipd…)
+  checking-charge-limit.md  How to check whether a model allows capping the charge
+services/                   OpenRC services reusable from one device to another
+  charge-limit/             Charge cap (batt_slate_mode of Samsung kernels)
+  status-screen/            Touch status screen (battery, network, system, processes)
+  fb-refresh/               Samsung framebuffer refresh (replaced by status-screen)
+devices/<device>/           One folder per phone
+  README.md                 Device index
+  notes/                    Investigation notes (see below)
+  pmaports/                 postmarketOS packages of the port (device-*, linux-*)
+  scripts/                  Build, flash and debugging scripts
+  logs/                     Logs retrieved from the phone (text; raw ones in logs/raw/)
+  screenshots/              Screenshots of the phone's screen
+  local/                    Firmware, images, binaries: never versioned (see .gitignore)
+tools/                      Binary PC tools (Heimdall, Bifrost): never versioned
 ```
 
-### Notes d'investigation
+### Investigation notes
 
-Chaque appareil a la même structure de notes, tenue à jour à chaque session :
+Each device has the same note structure, kept up to date at every session:
 
-| Fichier | Contenu |
+| File | Content |
 |---|---|
-| `etat.md` | Où on en est : ce qui marche, ce qui reste, prochaines étapes |
-| `pieges.md` | Pièges rencontrés : symptôme, cause, parade |
-| `methodes.md` | Techniques de travail et de débogage qui ont fait leurs preuves |
-| `journal.md` | Chronologie des essais et de leurs résultats |
-| `tendances.md` | Leçons générales, valables au-delà de cet appareil |
+| `state.md` | Where things stand: what works, what is left, next steps |
+| `pitfalls.md` | Pitfalls encountered: symptom, cause, workaround |
+| `methods.md` | Working and debugging techniques that have proven themselves |
+| `journal.md` | Timeline of attempts and their results |
+| `trends.md` | General lessons, valid beyond this device |
 
-Pour un nouvel appareil : copier cette structure dans `devices/<marque>-<modèle>/`.
+For a new device: copy this structure into `devices/<brand>-<model>/`.
 
-## Ce qui n'est pas dans le dépôt
+## What is not in the repository
 
-Firmware Samsung, images flashables, TWRP et outils binaires restent en local (`devices/*/local/`, `tools/`) : ils sont lourds, souvent sous licence du constructeur, et se retéléchargent (Bifrost pour le firmware, twrp.me pour TWRP, Heimdall depuis le dépôt de Henrik Grimler). Les données personnelles (mot de passe, réseau Wi-Fi, adresses MAC) sont masquées.
+Samsung firmware, flashable images, TWRP and binary tools stay local (`devices/*/local/`, `tools/`): they are large, often under the manufacturer's license, and can be downloaded again (Bifrost for the firmware, twrp.me for TWRP, Heimdall from Henrik Grimler's repository). Personal data (password, Wi-Fi network, MAC addresses) is masked.

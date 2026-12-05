@@ -1,77 +1,77 @@
-# Conclusions des échanges (1er décembre 2026)
+# Conclusions of the discussions (December 1, 2026)
 
-Résumé de la conversation du projet « Android Pi » et des deux recherches menées. Les scores de confiance sont ceux donnés au moment de la recherche.
+Summary of the "Android Pi" project conversation and of the two research rounds carried out. Confidence scores are the ones given at research time.
 
-## 1. Pourquoi quitter Android
+## 1. Why leave Android
 
-- Un Android Samsung ou Huawei d'origine, avec services Google et surcouche du fabricant, ne sera jamais propre : même en retirant des applis par `adb`, une partie reste et se connecte à leurs serveurs. Clément a eu raison sur ce point.
-- LineageOS sans services Google est un entre-deux propre, mais reste Android. Clément veut quitter Android, donc c'est un repli, pas le plan.
-- Le vrai gain d'un Linux natif : de vrais services (OpenRC), pas d'appli tuée en arrière-plan, pas de télémétrie.
+- A stock Samsung or Huawei Android, with Google services and the manufacturer's skin, will never be clean: even after removing apps via `adb`, part of it remains and connects to their servers. Clément was right on this point.
+- LineageOS without Google services is a clean middle ground, but it is still Android. Clément wants to leave Android, so it is a fallback, not the plan.
+- The real gain of native Linux: real services (OpenRC), no app killed in the background, no telemetry.
 
-## 2. postmarketOS (Nura), concrètement
+## 2. postmarketOS (Nura), in practice
 
-- Distribution Linux basée sur Alpine, installée à la place d'Android. SSH, `apk`, services, interface graphique seulement si on la veut.
-- Renommée **Nura** en septembre 2026 (postmarketos.org redirige vers nura.eco ; confiance 8, annonce non lue).
-- Deux familles de noyau :
-  - **mainline** : noyau Linux officiel, propre et à jour. Wi-Fi, écran et charge marchent souvent, pas toujours.
-  - **downstream** : vieux noyau Android du constructeur. Démarre, mais GPU et parfois Wi-Fi manquent.
-- Catégories d'appareils : main (très peu, fiables), community (utilisable, bénévoles), testing (aucune garantie), downstream, archived. Pour un serveur SSH sans écran, testing suffit souvent (il faut juste Wi-Fi et SSH).
-- **Port** = adaptation de l'OS à un modèle précis (description du matériel + noyau). Un port « expérimental » démarre mais certaines pièces ne sont pas branchées.
-- Pourquoi si peu de ports utilisables : pas de documentation des puces (surtout MediaTek), pilotes fermés liés au noyau Android, code des fabricants jamais intégré au noyau officiel, travail bénévole. Le progrès se fait au niveau de la puce : tous les modèles d'une puce bien supportée en profitent. Pour juger un port : date de dernière mise à jour et nombre de contributeurs.
-- OS et interface sont séparés : Phosh, Sxmo ou rien ne sont que des paquets, ajoutables ou retirables avec `apk` sans réinstaller. Phosh au repos prend quelques centaines de Mo de RAM (confiance 5), soit un quart ou un tiers d'un vieux téléphone à 1-2 Go. Sur le serveur, une interface coûte RAM et chaleur, et la chaleur abîme la batterie.
+- Alpine-based Linux distribution, installed in place of Android. SSH, `apk`, services, graphical interface only if you want one.
+- Renamed **Nura** in September 2026 (postmarketos.org redirects to nura.eco; confidence 8, announcement not read).
+- Two kernel families:
+  - **mainline**: the official Linux kernel, clean and up to date. Wi-Fi, screen and charging often work, not always.
+  - **downstream**: the manufacturer's old Android kernel. Boots, but GPU and sometimes Wi-Fi are missing.
+- Device categories: main (very few, reliable), community (usable, volunteers), testing (no guarantee), downstream, archived. For a headless SSH server, testing is often enough (only Wi-Fi and SSH are needed).
+- **Port** = adaptation of the OS to a specific model (hardware description + kernel). An "experimental" port boots but some parts are not wired up.
+- Why so few usable ports: no chip documentation (especially MediaTek), closed drivers tied to the Android kernel, manufacturer code never merged into the official kernel, volunteer work. Progress happens at the chip level: every model with a well-supported chip benefits. To judge a port: date of last update and number of contributors.
+- OS and interface are separate: Phosh, Sxmo or nothing are just packages, which can be added or removed with `apk` without reinstalling. Phosh at idle takes a few hundred MB of RAM (confidence 5), i.e. a quarter or a third of an old phone with 1-2 GB. On the server, an interface costs RAM and heat, and heat damages the battery.
 
-## 3. Installation sur Samsung (confiance 7)
+## 3. Installing on Samsung (confidence 7)
 
-1. Options développeur, puis « Déverrouillage OEM » si l'option existe (souvent absente avant 2016). Download mode : Volume bas + Home/Bixby + Power.
-2. Sur un PC Linux : `pmbootstrap init` (modèle, interface `none`, SSH activé), puis `pmbootstrap install`.
-3. `pmbootstrap flasher flash_rootfs`, puis `flash_kernel` (Heimdall, équivalent libre d'Odin). Certains modèles passent plutôt par TWRP et `adb sideload` : la page wiki du modèle le dit.
-4. Brancher en USB : le téléphone apparaît comme carte réseau, `ssh user@172.16.42.1`. Configurer le Wi-Fi avec `nmcli`.
+1. Developer options, then "OEM unlocking" if the option exists (often missing before 2016). Download mode: Volume down + Home/Bixby + Power.
+2. On a Linux PC: `pmbootstrap init` (model, interface `none`, SSH enabled), then `pmbootstrap install`.
+3. `pmbootstrap flasher flash_rootfs`, then `flash_kernel` (Heimdall, free equivalent of Odin). Some models go through TWRP and `adb sideload` instead: the model's wiki page says so.
+4. Plug in over USB: the phone shows up as a network adapter, `ssh user@172.16.42.1`. Configure Wi-Fi with `nmcli`.
 
-Le bootloader Samsung reste en place (il démarre le noyau). Tout le reste, Android compris, disparaît.
+The Samsung bootloader stays in place (it boots the kernel). Everything else, Android included, disappears.
 
-## 4. Le risque de charge
+## 4. The charging risk
 
-- Le gonflement des batteries branchées en continu pendant des années est bien documenté (témoignages concordants, dont 3 batteries sur 3 gonflées).
-- Aucun réglage universel : tout dépend du pilote du modèle.
-- **Prise connectée : refusée par Clément.** La limite doit être logicielle.
-- Constat contre-intuitif : sur vieux Samsung, le **noyau downstream** est mieux armé que le mainline.
-  - downstream (`sec_battery`) : `batt_slate_mode` coupe/rétablit la charge, génération S III à S10 (confiance 8). `batt_full_capacity` (plafond en %) sur noyaux 2019+. `store_mode` plafonne vers 60-70 % mais ne se désactive qu'au redémarrage.
-  - mainline (rt5033, max77693, max14577, max8997…) : aucun interrupteur ni seuil. Seul levier : tension de fin de charge dans le device tree (3,8 V ≈ 40-50 %), recompilation à chaque mise à jour, et le chargeur se bloque si la batterie est déjà au-dessus.
-- Samsung les mieux portés en mainline : Galaxy A3/A5/E7 2015, S4 mini VE, S III, Tab 2/Tab A, en community d'après une liste de 2024 (confiance 7).
-- Plan retenu : service en boucle, coupure à 55 %, reprise à 45 %. Une boucle plutôt qu'une écriture unique, car le réglage se perd au redémarrage et peut être remis à zéro au rebranchement.
-- Retirer la batterie : déconseillé (bootloader qui refuse de démarrer, thermistance à bricoler). Une batterie déjà gonflée ne doit pas rester branchée.
+- Swelling of batteries kept plugged in continuously for years is well documented (consistent testimonies, including 3 swollen batteries out of 3).
+- No universal setting: everything depends on the model's driver.
+- **Smart plug: refused by Clément.** The limit must be in software.
+- Counter-intuitive finding: on old Samsung phones, the **downstream kernel** is better equipped than mainline.
+  - downstream (`sec_battery`): `batt_slate_mode` cuts off/restores charging, S III to S10 generation (confidence 8). `batt_full_capacity` (cap in %) on 2019+ kernels. `store_mode` caps around 60-70% but can only be disabled by rebooting.
+  - mainline (rt5033, max77693, max14577, max8997…): no switch or threshold. Only lever: end-of-charge voltage in the device tree (3.8 V ≈ 40-50%), recompiled at every update, and the charger gets stuck if the battery is already above it.
+- Samsung phones best supported in mainline: Galaxy A3/A5/E7 2015, S4 mini VE, S III, Tab 2/Tab A, in community according to a 2024 list (confidence 7).
+- Chosen plan: a service running in a loop, cut off at 55%, resume at 45%. A loop rather than a one-time write, because the setting is lost on reboot and can be reset when the charger is replugged.
+- Removing the battery: not recommended (bootloader that refuses to boot, thermistor to hack around). An already swollen battery must not stay plugged in.
 
 ## 5. Huawei
 
-- Codes de déverrouillage arrêtés par Huawei en juillet 2018. Clément n'en a pas.
-- Sans ouvrir le téléphone : service payant par USB (DC-Unlocker) sur certains vieux Kirin, parfois après rétrogradation du firmware (confiance 5).
-- En ouvrant le téléphone : **PotatoNV**, outil libre, exploite un mode de secours des Kirin via un point de test sur la carte mère, Kirin 620 à 960 (confiance 7). Dos souvent collé : sèche-cheveux et médiator.
-- Kirin 970 et plus : aucune voie connue.
-- Même déverrouillé, très peu de ports postmarketOS. L'IA peut aider à identifier la puce, trouver le point de test, guider en direct, écrire un port et le service de charge. Le tournevis reste à Clément.
+- Unlock codes discontinued by Huawei in July 2018. Clément has none.
+- Without opening the phone: paid USB service (DC-Unlocker) on some old Kirin chips, sometimes after a firmware downgrade (confidence 5).
+- By opening the phone: **PotatoNV**, a free tool, exploits a Kirin recovery mode via a test point on the motherboard, Kirin 620 to 960 (confidence 7). The back is often glued: hair dryer and guitar pick.
+- Kirin 970 and later: no known way.
+- Even unlocked, very few postmarketOS ports. AI can help identify the chip, find the test point, guide live, write a port and the charging service. The screwdriver stays with Clément.
 
-## 6. CMF Phone 1 (réserve)
+## 6. CMF Phone 1 (reserve)
 
-- Port postmarketOS non officiel en testing, noyau 6.18 patché. Tests du 12 septembre 2026 : SSH par USB et tactile OK, Wi-Fi ne s'associe pas, rendu logiciel sans GPU, batterie lue mais aucune limite de charge. Pas mûr.
-- Projet perso en mainline Linux 7.2, un seul appareil, non recoupé (confiance 4).
-- Aucun port Ubuntu Touch (celui qui existe vise le Nothing Phone 1).
+- Unofficial postmarketOS port in testing, patched 6.18 kernel. Tests from September 12, 2026: SSH over USB and touch OK, Wi-Fi does not associate, software rendering without GPU, battery read but no charge limit. Not mature.
+- Personal project on mainline Linux 7.2, a single device, not cross-checked (confidence 4).
+- No Ubuntu Touch port (the existing one targets the Nothing Phone 1).
 
-## 7. Marques (modèles vendus en France)
+## 7. Brands (models sold in France)
 
-- **Pixel** : le plus simple à déverrouiller. Pixel 1 à 3a (Snapdragon) : ports corrects, 3a le mieux suivi. Pixel 6 et plus (Tensor) : support Linux faible. Meilleur pour le déverrouillage, pas pour le support.
-- **Samsung** : modèles européens déverrouillables. 2012-2016 : zone la plus riche en ports. 2017-2022 : surtout expérimental, LineageOS mieux servi. Atout : le noyau d'origine a un interrupteur de charge.
-- **Xiaomi** : déverrouillage officiel via Mi Unlock, avec délai imposé ; durci depuis HyperOS (2023-2024). Seuls les Snapdragon valent le coup (Poco F1 le meilleur, Redmi Note 4, Redmi 2, Mi A1/A2). Redmi MediaTek à éviter (confiance 6).
-- **OnePlus 6/6T, Poco F1** : référence du mainline, et interrupteur de charge mainline via `qcom_smbx` (confiance 6, à tester).
-- **Nothing** : bootloader officiellement déverrouillable, mais CMF en MediaTek. Nothing Phone (1) en Qualcomm, port expérimental.
+- **Pixel**: the easiest to unlock. Pixel 1 to 3a (Snapdragon): decent ports, 3a the best maintained. Pixel 6 and later (Tensor): weak Linux support. Best for unlocking, not for support.
+- **Samsung**: European models are unlockable. 2012-2016: the area richest in ports. 2017-2022: mostly experimental, LineageOS better served. Strength: the stock kernel has a charging switch.
+- **Xiaomi**: official unlocking via Mi Unlock, with an imposed waiting period; tightened since HyperOS (2023-2024). Only Snapdragon models are worth it (Poco F1 the best, Redmi Note 4, Redmi 2, Mi A1/A2). Avoid MediaTek Redmis (confidence 6).
+- **OnePlus 6/6T, Poco F1**: the mainline reference, and a mainline charging switch via `qcom_smbx` (confidence 6, to be tested).
+- **Nothing**: bootloader officially unlockable, but CMF uses MediaTek. Nothing Phone (1) on Qualcomm, experimental port.
 
 ## Sources
 
-- Catégories d'appareils : https://docs.postmarketos.org/pmaports/main/packaging/device-categorization.html
-- Hackaday, limiter la tension : https://hackaday.com/2026/02/01/limiting-battery-risk-on-repurposed-smartphones-with-postmarketos/
-- Procédure bryansplace : https://github.com/bryansplace/PostmarketOS-limit-battery-voltage
-- chargecap : https://github.com/fanzu8/chargecap
-- Fil HN serveur maison : https://news.ycombinator.com/item?id=42340065
-- Huawei arrête les codes : https://www.gsmarena.com/huaweis_bootloader_unlock_service_is_being_shut_down-news-31268.php
-- Blog Nura : https://nura.eco/blog/2026/02/26/pmOS-update-2026-02/
-- Port pmOS CMF Phone 1 : https://github.com/xxxvik-xakerxxx/nothing-tetris-pmaports
-- cmf-mainline : https://github.com/rajmahavir/cmf-mainline
-- Code noyau : torvalds/linux `drivers/power/supply` ; LineageOS `android_kernel_samsung_*` (sec_battery) ; LineageOS `android_device_samsung_a21s-common`
+- Device categories: https://docs.postmarketos.org/pmaports/main/packaging/device-categorization.html
+- Hackaday, limiting the voltage: https://hackaday.com/2026/02/01/limiting-battery-risk-on-repurposed-smartphones-with-postmarketos/
+- bryansplace procedure: https://github.com/bryansplace/PostmarketOS-limit-battery-voltage
+- chargecap: https://github.com/fanzu8/chargecap
+- HN thread on a home server: https://news.ycombinator.com/item?id=42340065
+- Huawei stops the codes: https://www.gsmarena.com/huaweis_bootloader_unlock_service_is_being_shut_down-news-31268.php
+- Nura blog: https://nura.eco/blog/2026/02/26/pmOS-update-2026-02/
+- CMF Phone 1 pmOS port: https://github.com/xxxvik-xakerxxx/nothing-tetris-pmaports
+- cmf-mainline: https://github.com/rajmahavir/cmf-mainline
+- Kernel code: torvalds/linux `drivers/power/supply`; LineageOS `android_kernel_samsung_*` (sec_battery); LineageOS `android_device_samsung_a21s-common`

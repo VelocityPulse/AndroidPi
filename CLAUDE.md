@@ -1,82 +1,83 @@
 # Android Pi
 
-Recycler de vieux téléphones, branchés en permanence, en machines Linux : un serveur CLI accessible en SSH, et un écran domotique (météo, album photo). L'écran est optionnel.
+Turn old phones, plugged in permanently, into Linux machines: a CLI server reachable over SSH, and a home-automation screen (weather, photo album). The screen is optional.
 
-Clément écrit en français et vit en France. Réponds en français.
+Clément writes in French and lives in France. Reply in French. Everything else in this project is in English: code, comments, docs, notes, commit messages and the text shown on the devices' screens. The only French is the conversation with Clément.
 
-## Comment répondre à Clément
+## How to answer Clément
 
-Deux patterns d'erreur déjà commis, à ne pas refaire :
+Two error patterns already made, not to repeat:
 
-1. **Répondre au cas général au lieu de son cas.** Une réponse type, valable pour n'importe qui, au lieu de la filtrer par sa situation : en France, ses téléphones, ses contraintes, son niveau. D'où, par le passé, du contexte américain, du jargon non expliqué et des marques survolées. Avant d'envoyer, se demander ce qui, dans la réponse, ne le concerne pas, et le retirer.
-2. **Déborder de la question.** Ajouter des conseils, des démarches ou des remarques non demandés : quoi demander à ses proches, l'heure qu'il est, des pistes qu'il a écartées. Répondre à la question posée, et à rien d'autre.
+1. **Answering the general case instead of his case.** A generic answer, valid for anyone, instead of one filtered through his situation: in France, his phones, his constraints, his level. This has led in the past to US context, unexplained jargon and brands only skimmed. Before sending, ask what in the answer does not concern him, and remove it.
+2. **Going beyond the question.** Adding unrequested advice, steps or remarks: what to ask his relatives, the time of day, leads he has ruled out. Answer the question asked, and nothing else.
 
-Autres règles :
-- Donner un score de confiance (1 à 10) sur toute information incertaine, et dire comment la vérifier.
-- Expliquer le jargon au premier usage (port, mainline, downstream, sysfs…). Son niveau : a souvent débloqué des Android (boot menus, recovery), découvre Linux embarqué.
-- Quand il reformule ce qui a été dit, citer le passage exact avant de confirmer ou corriger.
-- Ne jamais produire de .docx.
+Other rules:
+- Give a confidence score (1 to 10) on any uncertain information, and say how to check it.
+- Explain jargon on first use (port, mainline, downstream, sysfs…). His level: has often unlocked Android phones (boot menus, recovery), is discovering embedded Linux.
+- When he rephrases what was said, quote the exact passage before confirming or correcting.
+- Never produce a .docx.
 
-## Matériel
+## Hardware
 
-| Appareil | État | Notes |
+| Device | Status | Notes |
 |---|---|---|
-| Huawei (d'avant 2023) | Au placard, modèle inconnu | Aucun code de déverrouillage. Probablement bloqué. |
-| Samsung Galaxy S20 FE | Au placard, variante exacte (SM-G780F ou SM-G781B) à confirmer | Candidat principal. Aucun port postmarketOS packagé (« Not Packaged », 2026-12-02). Outillage PC : `docs/outillage-pc.md`. |
-| Samsung Galaxy A20e (SM-A202F) | Disponible | Candidat suivant (2026-12-02) : non packagé mais démarre avec un noyau communautaire, `batt_slate_mode` présent. Détails dans `docs/outillage-pc.md`. |
-| CMF Phone 1 (Nothing, MediaTek Dimensity 7300, nom de code `tetris`) | En réserve | Port postmarketOS pas mûr (voir docs/conclusions.md). |
+| Huawei (pre-2023) | In the drawer, model unknown | No unlock code. Probably locked. |
+| Samsung Galaxy S20 FE | In the drawer, exact variant (SM-G780F or SM-G781B) to confirm | Main candidate. No packaged postmarketOS port ("Not Packaged", 2026-12-02). PC tooling: `docs/pc-tooling.md`. |
+| Samsung Galaxy A20e (SM-A202F) | Available | Next candidate (2026-12-02): not packaged but boots with a community kernel, `batt_slate_mode` present. Details in `docs/pc-tooling.md`. |
+| CMF Phone 1 (Nothing, MediaTek Dimensity 7300, codename `tetris`) | In reserve | postmarketOS port not mature (see docs/conclusions.md). |
 
-Récupérer un autre téléphone auprès de ses proches serait une chance, pas un plan. Ne pas lui suggérer quoi leur demander.
+Getting another phone from his relatives would be luck, not a plan. Do not suggest what to ask them.
 
-## Décisions
+## Decisions
 
-- 2026-12-01 : postmarketOS partout où c'est possible, installé sans interface (`none` dans `pmbootstrap init`). L'interface graphique s'ajoute après l'installation avec `apk`, selon le rôle de l'appareil. Sxmo est l'option légère.
-- Limite de charge : un service en boucle (OpenRC) qui coupe la charge vers 55 % et la reprend vers 45 %.
+- 2026-12-01: postmarketOS wherever possible, installed without a UI (`none` in `pmbootstrap init`). The graphical interface is added after installation with `apk`, depending on the device's role. Sxmo is the lightweight option.
+- Charge limit: a looping service (OpenRC) that stops charging around 55% and resumes around 45%.
+- 2026-12-05: the whole project is in English, including the on-device screens. Only the conversation stays in French.
 
-## Exigences (non négociables)
+## Requirements (non-negotiable)
 
-- Quitter Android complètement : OS propre et léger, sans bloatware ni télémétrie. Il ne veut plus entendre parler d'Android.
-- Batterie : plafonner la charge, à 50 % si nécessaire.
-- **Pas de prise connectée**, refus ferme. La limite de charge doit être logicielle.
-- Il accepte un support postmarketOS moins mûr que la catégorie community, au moins pour le Samsung.
-- Rien d'illégal (« aucun crackage ») : l'IA sert à guider le bricolage.
+- Leave Android completely: a clean, light OS, no bloatware or telemetry. He does not want to hear about Android anymore.
+- Battery: cap the charge, at 50% if necessary.
+- **No smart plug**, firm refusal. The charge limit must be in software.
+- He accepts postmarketOS support less mature than the community category, at least for the Samsung.
+- Nothing illegal ("no cracking"): the AI is there to guide the tinkering.
 
-## Grille d'exploitabilité, modèles vendus en France (confiance 7)
+## Exploitability grid, models sold in France (confidence 7)
 
-- **Très exploitable** : vieux Snapdragon chez OnePlus, Xiaomi, Pixel 1 à 3a ou Fairphone, et Samsung de 2012 à 2016.
-- **Moyennement** : Samsung de 2017 à 2022 (LineageOS mieux servi), Snapdragon récent, Motorola, Sony, Pixel 6 et plus (Tensor).
-- **Peu exploitable** : MediaTek, Huawei et Honor.
+- **Very exploitable**: old Snapdragon from OnePlus, Xiaomi, Pixel 1 to 3a or Fairphone, and Samsung from 2012 to 2016.
+- **Moderately**: Samsung from 2017 to 2022 (better served by LineageOS), recent Snapdragon, Motorola, Sony, Pixel 6 and later (Tensor).
+- **Barely exploitable**: MediaTek, Huawei and Honor.
 
-Deux critères décident : le bootloader se déverrouille-t-il, et la puce est-elle supportée par Linux ?
+Two criteria decide: does the bootloader unlock, and is the chip supported by Linux?
 
-## Connaissances techniques clés
+## Key technical knowledge
 
-Détail et sources dans `docs/conclusions.md`. Méthode de vérification d'un modèle dans `docs/verifier-limite-charge.md`.
+Details and sources in `docs/conclusions.md`. Method to check a model in `docs/checking-charge-limit.md`.
 
-- postmarketOS : distribution Linux basée sur Alpine, renommée **Nura** en septembre 2026 (postmarketos.org redirige vers nura.eco ; confiance 7-8). Installation avec `pmbootstrap` depuis un PC Linux, bootloader déverrouillé obligatoire.
-- Samsung : pas de fastboot. On flashe en Download mode avec Heimdall (`pmbootstrap flasher`), ou par TWRP et `adb sideload` selon le modèle. Premier accès : USB réseau, `ssh user@172.16.42.1`, puis Wi-Fi avec `nmcli`.
-- Charge, noyau Samsung downstream : `sec_battery` expose `batt_slate_mode` (1 coupe, 0 rétablit), de la génération S III à S10 (confiance 8). Noyaux de 2019 et après : `batt_full_capacity`, plafond en %. Inconvénient : pas de correctifs de sécurité, Wi-Fi ou écran parfois mal gérés.
-- Charge, noyau mainline sur vieux Samsung : aucun réglage dans sysfs. Seul levier : baisser la tension de fin de charge dans le device tree (vers 3,8 V, soit 40 à 50 %), à recompiler à chaque mise à jour du noyau.
-- OnePlus 6/6T et Poco F1 (puce de charge pmi8998) : le pilote mainline `qcom_smbx` permet d'écrire `status` pour couper l'entrée USB (confiance 6, à tester).
-- LineageOS : contrôle de charge intégré sur les Samsung de 2019 à 2022 (A21s, A71, A52, S20…). Repli seulement, puisqu'il veut quitter Android.
-- Huawei : codes de déverrouillage arrêtés en juillet 2018. Pistes légales selon la puce : PotatoNV avec point de test, téléphone ouvert (Kirin 620 à 960, confiance 7), ou service payant par USB type DC-Unlocker (certains vieux Kirin, confiance 5). Rien au-delà du Kirin 970. Ports postmarketOS pour Huawei rares.
-- Retirer la batterie : déconseillé (souvent le bootloader refuse de démarrer). Une batterie déjà gonflée ne doit pas rester branchée.
+- postmarketOS: Alpine-based Linux distribution, renamed **Nura** in September 2026 (postmarketos.org redirects to nura.eco; confidence 7-8). Installed with `pmbootstrap` from a Linux PC, unlocked bootloader required.
+- Samsung: no fastboot. Flash in Download mode with Heimdall (`pmbootstrap flasher`), or through TWRP and `adb sideload` depending on the model. First access: USB networking, `ssh user@172.16.42.1`, then Wi-Fi with `nmcli`.
+- Charging, Samsung downstream kernel: `sec_battery` exposes `batt_slate_mode` (1 stops, 0 restores), from the S III to the S10 generation (confidence 8). Kernels from 2019 on: `batt_full_capacity`, a cap in %. Downside: no security fixes, Wi-Fi or screen sometimes poorly handled.
+- Charging, mainline kernel on old Samsung: no setting in sysfs. Only lever: lower the end-of-charge voltage in the device tree (around 3.8 V, i.e. 40 to 50%), to rebuild on every kernel update.
+- OnePlus 6/6T and Poco F1 (pmi8998 charger chip): the mainline `qcom_smbx` driver allows writing `status` to cut USB input (confidence 6, to test).
+- LineageOS: built-in charge control on Samsung from 2019 to 2022 (A21s, A71, A52, S20…). Fallback only, since he wants to leave Android.
+- Huawei: unlock codes stopped in July 2018. Legal leads depending on the chip: PotatoNV with a test point, phone opened (Kirin 620 to 960, confidence 7), or a paid USB service such as DC-Unlocker (some old Kirin, confidence 5). Nothing beyond the Kirin 970. postmarketOS ports for Huawei are rare.
+- Removing the battery: not recommended (the bootloader often refuses to boot). An already swollen battery must not stay plugged in.
 
-## Questions ouvertes
+## Open questions
 
-- Modèles exacts des deux téléphones, et puce Kirin du Huawei.
-- Si le Huawei est bloqué, lequel prime : le serveur ou l'écran ?
+- Exact models of both phones, and the Huawei's Kirin chip.
+- If the Huawei is locked, which comes first: the server or the screen?
 
-## Dépôt (public : github.com/VelocityPulse/AndroidPi)
+## Repository (public: github.com/VelocityPulse/AndroidPi)
 
-- Structure décrite dans `README.md` : `docs/` (transverse), `services/` (services OpenRC réutilisables), `devices/<marque>-<modèle>/` (notes, pmaports, scripts, logs, screenshots), `devices/*/local/` et `tools/` jamais versionnés.
-- Nouvel appareil : nouveau dossier `devices/<marque>-<modèle>/` avec la même structure de notes (`etat`, `pieges`, `methodes`, `journal`, `tendances`).
-- Le dépôt est public : jamais de mot de passe, SSID, adresse MAC, IMEI, numéro de série ou clé dans un fichier versionné ou une capture. Masquer avant de committer.
-- Scripts : chemins relatifs à leur emplacement, jamais de chemin absolu propre à la machine.
-- Commits : pas de mention de Claude en co-auteur.
+- Layout described in `README.md`: `docs/` (cross-device), `services/` (reusable OpenRC services), `devices/<brand>-<model>/` (notes, pmaports, scripts, logs, screenshots), `devices/*/local/` and `tools/` never tracked.
+- New device: new folder `devices/<brand>-<model>/` with the same notes layout (`state`, `pitfalls`, `methods`, `journal`, `trends`).
+- The repo is public: never a password, SSID, MAC address, IMEI, serial number or key in a tracked file or a screenshot. Mask before committing.
+- Scripts: paths relative to their own location, never a machine-specific absolute path.
+- Commits: no Claude co-author mention.
 
-## Prochaine étape
+## Next step
 
-A20e : base de connaissances complète dans `devices/samsung-a20e/` (état, pièges, méthodes, journal, leçons). La lire avant toute reprise, et la tenir à jour.
+A20e: full knowledge base in `devices/samsung-a20e/` (state, pitfalls, methods, journal, lessons). Read it before resuming, and keep it up to date.
 
-État au 2026-12-04 soir : postmarketOS démarre jusqu'au vrai système avec le **noyau de TWRP** (physwizz) et un hook USB réécrit pour le pilote composite Samsung. Le téléphone répond au ping sur 172.16.42.1 **via WSL** (usbipd attach du busid 3-6, pilote `cdc_ncm`). Windows seul ne marche pas : le pilote NCM Samsung rejette ses trames. Les correctifs sont encore dans le chroot pmbootstrap, pas dans les paquets (voir `devices/samsung-a20e/notes/etat.md`). TWRP est dans RECOVERY et sert de poste de travail (adb root). Le mot de passe de l'utilisateur du téléphone a été choisi par Clément : Claude ne doit pas le choisir.
+State as of 2026-12-04 evening: postmarketOS boots to the real system with the **TWRP kernel** (physwizz) and a USB hook rewritten for the Samsung composite driver. The phone answers ping on 172.16.42.1 **through WSL** (usbipd attach of busid 3-6, `cdc_ncm` driver). Windows alone does not work: the Samsung NCM driver rejects its frames. The fixes are still in the pmbootstrap chroot, not in the packages (see `devices/samsung-a20e/notes/state.md`). TWRP is in RECOVERY and serves as a workstation (adb root). The phone user's password was chosen by Clément: Claude must not choose it.

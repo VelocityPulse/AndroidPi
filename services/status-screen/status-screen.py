@@ -66,58 +66,58 @@ SWIPE_MIN = 0.18  # fraction of the screen width
 PAGES = 2
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 
-# User-facing text (French).
+# User-facing text.
 TEXT = {
-    "battery": "Batterie",
-    "network": "Réseau",
-    "system": "Système",
+    "battery": "Battery",
+    "network": "Network",
+    "system": "System",
     "services": "Services",
-    "charging": "En charge",
-    "discharging": "Sur batterie",
-    "paused": "Charge en pause",
-    "full": "Pleine",
-    "limit": "Plage {low}–{high} %",
-    "no_wifi": "Wi-Fi non connecté",
-    "cpu": "Processeur ({cpus} cœurs)",
+    "charging": "Charging",
+    "discharging": "On battery",
+    "paused": "Charging paused",
+    "full": "Full",
+    "limit": "Range {low}–{high}%",
+    "no_wifi": "Wi-Fi not connected",
+    "cpu": "Processor ({cpus} cores)",
     "cpu_temp": "CPU",
-    "temps": "Températures",
-    "t_big": "Gros cœurs",
-    "t_little": "Petits cœurs",
+    "temps": "Temperatures",
+    "t_big": "Big cores",
+    "t_little": "Little cores",
     "t_gpu": "GPU",
-    "t_battery": "Batterie",
-    "memory": "Mémoire",
-    "disk": "Disque {mount}",
-    "up": "allumé depuis {uptime}",
-    "free": "{free} libres",
-    "history": "6 dernières heures",
-    "updated": "Mis à jour à {time}",
-    "hint": "Glisser : page · Appui long : alimentation",
-    "power_menu": "Alimentation",
-    "power_menu_help": "Touchez un choix, ou volume puis marche/arrêt",
-    "poweroff": "Éteindre",
-    "reboot": "Redémarrer",
-    "cancel": "Annuler",
-    "poweroff_now": "Extinction en cours…",
-    "reboot_now": "Redémarrage en cours…",
-    "reboot_wait": "Le serveur revient dans environ 4 minutes",
-    "poweroff_wait": "Maintenir marche/arrêt pour rallumer",
-    "sleep_soon": "Veille dans {seconds} s · touchez pour rester",
-    "processes": "Processus",
-    "cores": "Cœurs",
-    "memory_swap": "Mémoire et swap",
+    "t_battery": "Battery",
+    "memory": "Memory",
+    "disk": "Disk {mount}",
+    "up": "up {uptime}",
+    "free": "{free} free",
+    "history": "Last 6 hours",
+    "updated": "Updated at {time}",
+    "hint": "Swipe: page · Long press: power",
+    "power_menu": "Power",
+    "power_menu_help": "Tap a choice, or volume then power",
+    "poweroff": "Power off",
+    "reboot": "Reboot",
+    "cancel": "Cancel",
+    "poweroff_now": "Powering off…",
+    "reboot_now": "Rebooting…",
+    "reboot_wait": "The server will be back in about 4 minutes",
+    "poweroff_wait": "Hold power to turn it back on",
+    "sleep_soon": "Sleep in {seconds} s · tap to stay awake",
+    "processes": "Processes",
+    "cores": "Cores",
+    "memory_swap": "Memory and swap",
     "swap": "Swap",
-    "swap_off": "désactivé",
-    "tasks": "{total} processus · {running} actifs",
+    "swap_off": "off",
+    "tasks": "{total} processes · {running} running",
     "col_pid": "PID",
-    "col_user": "UTIL.",
+    "col_user": "USER",
     "col_cpu": "CPU%",
-    "col_mem": "MÉM",
-    "col_cmd": "COMMANDE",
-    "days": "j",
+    "col_mem": "MEM",
+    "col_cmd": "COMMAND",
+    "days": "d",
 }
-WEEKDAYS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-          "août", "septembre", "octobre", "novembre", "décembre"]
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December"]
 
 FONT_DIR = "/usr/share/fonts/dejavu"
 BG = (10, 13, 20)
@@ -171,9 +171,9 @@ def to_int(text, default=0):
 
 
 def human_bytes(n):
-    for unit in ("o", "Ko", "Mo", "Go", "To"):
-        if n < 1024 or unit == "To":
-            return f"{n:.0f} {unit}" if unit in ("o", "Ko") else f"{n:.1f} {unit}".replace(".", ",")
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{n:.0f} {unit}" if unit in ("B", "KB") else f"{n:.1f} {unit}"
         n /= 1024
 
 
@@ -378,12 +378,12 @@ class Monitor:
         seconds = int(float(read("/proc/uptime", "0").split()[0]))
         days, rest = divmod(seconds, 86400)
         hours, minutes = rest // 3600, rest % 3600 // 60
-        uptime = (f"{days} {TEXT['days']} " if days else "") + f"{hours} h {minutes:02d}"
+        uptime = (f"{days}{TEXT['days']} " if days else "") + f"{hours}h {minutes:02d}m"
         local = time.localtime()
         return {
             "time": time.strftime("%H:%M", local),
             "clock": time.strftime("%H:%M:%S", local),
-            "date": f"{WEEKDAYS[local.tm_wday]} {local.tm_mday} {MONTHS[local.tm_mon - 1]}",
+            "date": f"{WEEKDAYS[local.tm_wday]}, {MONTHS[local.tm_mon - 1]} {local.tm_mday}",
             "host": socket.gethostname(),
             "uptime": uptime,
             "battery": self.battery(),
@@ -551,10 +551,10 @@ class Painter:
         # Battery card.
         b = s["battery"]
         x0, x1, cy = self.card(d, y, 296, TEXT["battery"], b["state"], b["colour"])
-        d.text((x0, cy), f"{b['capacity']} %", font=self.f_big, fill=FG)
+        d.text((x0, cy), f"{b['capacity']}%", font=self.f_big, fill=FG)
         d.text((x1, cy + 4), TEXT["limit"].format(low=CHARGE_LOW, high=CHARGE_HIGH),
                font=self.f_text, fill=DIM, anchor="ra")
-        d.text((x1, cy + 40), f"{b['voltage']:.2f} V · {b['current']:+d} mA · {b['temp']:.1f} °C".replace(".", ","),
+        d.text((x1, cy + 40), f"{b['voltage']:.2f} V · {b['current']:+d} mA · {b['temp']:.1f} °C",
                font=self.f_small, fill=DIM, anchor="ra")
         self.bar(d, (x0, cy + 92, x1, cy + 112), b["capacity"] / 100, b["colour"],
                  band=(CHARGE_LOW / 100, CHARGE_HIGH / 100))
@@ -583,7 +583,7 @@ class Painter:
         height = 40 + CARD_PAD + rows * ROW + 92
         x0, x1, cy = self.card(d, y, height, TEXT["system"])
         cpu_colour = OK if sy["cpu"] < 70 else WARN if sy["cpu"] < 90 else BAD
-        self.metric(d, x0, x1, cy, TEXT["cpu"].format(cpus=sy["cpus"]), f"{sy['cpu']:.0f} %",
+        self.metric(d, x0, x1, cy, TEXT["cpu"].format(cpus=sy["cpus"]), f"{sy['cpu']:.0f}%",
                     sy["cpu"] / 100, cpu_colour)
         cy += ROW
         self.metric(d, x0, x1, cy, TEXT["memory"],
@@ -720,7 +720,7 @@ class Painter:
             d.text((cx, ry), f"{num}", font=self.f_mono_bold, fill=DIM)
             self.bar(d, (cx + 26, ry + 6, cx + col_w - 120, ry + 20), pct / 100, self.usage_colour(pct))
             label = f"{pct:3.0f}% {freq / 1000:.1f}G" if freq else f"{pct:3.0f}%"
-            d.text((cx + col_w, ry), label.replace(".", ","), font=self.f_mono, fill=FG, anchor="ra")
+            d.text((cx + col_w, ry), label, font=self.f_mono, fill=FG, anchor="ra")
         y += height + GAP
 
         # Memory and swap.
@@ -752,7 +752,7 @@ class Painter:
             fg = DIM if proc["kernel"] else FG
             d.text((x0, ry), str(proc["pid"]), font=self.f_mono, fill=DIM)
             d.text((x0 + 84, ry), proc["user"][:8], font=self.f_mono, fill=ACCENT if proc["user"] != "root" else DIM)
-            d.text((x0 + 250, ry), f"{proc['cpu']:.1f}".replace(".", ","), font=self.f_mono_bold,
+            d.text((x0 + 250, ry), f"{proc['cpu']:.1f}", font=self.f_mono_bold,
                    fill=self.usage_colour(proc["cpu"]) if proc["cpu"] >= 1 else DIM, anchor="ra")
             d.text((x0 + 350, ry), human_bytes(proc["rss"]).replace(" ", ""), font=self.f_mono, fill=fg, anchor="ra")
             cmd = proc["cmd"]

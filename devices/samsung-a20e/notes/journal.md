@@ -1,37 +1,37 @@
-# Journal des essais A20e
+# A20e attempt log
 
 ## 2026-12-02
 
-- Outillage installé (WSL, pmbootstrap 3.13.0 depuis la forge Nura, kpartx).
-- Bootloader déverrouillé.
-- Noyau faveoled a20e-pmos compilé : il fallait copier le firmware ACPM dans le dossier de sortie.
+- Tooling installed (WSL, pmbootstrap 3.13.0 from the Nura forge, kpartx).
+- Bootloader unlocked.
+- faveoled a20e-pmos kernel built: the ACPM firmware had to be copied into the output folder.
 
 ## 2026-12-04
 
-| # | Essai | Résultat | Leçon |
+| # | Attempt | Result | Lesson |
 |---|---|---|---|
-| 1 | boot.img pmOS (v0, zstd) dans BOOT, rootfs sparse dans SYSTEM | Boucle, pas d'USB | — |
-| 2 | En-tête v1, KASLR off, noyau stock, gzip, initramfs intégré | Boucle à chaque fois | `skip_initramfs` dans le DTB (découvert à l'essai 3) |
-| 3 | Notre noyau avec `skip_initramfs` neutralisé | Rien en 60 s | — |
-| 4 | + `--direct-io=off`, `panic=0` | Figé sur l'avertissement | Figé ≠ planté (cf. pieges.md) |
-| 5 | TWRP officiel dans RECOVERY | Marche | Poste de travail adb |
-| 6 | Lecture de SYSTEM depuis TWRP | GPT (1er Mo) à zéro | Flash sparse non fiable |
-| 7 | Notre noyau, GPT restaurée | **USB « POSTMARKETOS » vu une fois** | Seul succès de notre noyau |
-| 8 | + sonde après l'USB | Figé, rien écrit | — |
-| 9 | Noyau TWRP + notre ramdisk, BOOT | Boucle, KPON | Le noyau TWRP obéit à `skip_initramfs` |
-| 10 | Noyau TWRP, chaîne `skip_initramfs` renommée | Figé, rien écrit (sonde trop tardive) | — |
-| 11 | Notre noyau + balises dès le début | Rien écrit, même avec écrivain en arrière-plan (validé dans TWRP) | /init ne tourne pas avec notre noyau |
-| 12 | Notre noyau + ramdisk pmOS dans RECOVERY | Figé | BOOT ou RECOVERY, même chose |
-| 13 | Notre noyau + ramdisk TWRP | TWRP ne démarre pas | Notre noyau en cause |
-| 14 | **Noyau TWRP + notre ramdisk + balises** | **/init tourne, stage 2 atteint** | Coupables : notre noyau, puis USB et sous-partitions |
-| 15 | Diagnostic des sous-partitions dans TWRP | `pmOS_root` illisible : 1er Mo à zéro | SYSTEM réécrit en entier depuis TWRP, md5 OK |
-| 16 | Hook USB « TWRP-like », générique actif | UDC -22, fonctions vides | L'échec générique laisse un état irrécupérable |
-| 17 | Test NCM en direct dans TWRP | Windows voit UsbNcm « Up » | La séquence est bonne |
-| 18 | Configuration USB générique désactivée + hook complet | **`ncm0` 172.16.42.1, switch_root, vrai système jusqu'à 190 s+** | Windows : trames NCM rejetées (`ncm_unwrap_ntb Dropped`) |
-| 19 | Téléphone passé à WSL (usbipd, `cdc_ncm`) | **Ping OK, SSH OK à 22:01** (sshd ouvert à 21:57, démarrage à 21:53) | Windows est le problème, pas le téléphone |
-| 20 | NetworkManager installé hors ligne, VENDOR et EFS montés | **Wi-Fi connecté (192.168.1.78), SSH depuis Windows en Wi-Fi** | Le firmware Wi-Fi vient de la partition VENDOR d'Android |
-| 21 | Limite de charge, fb-refresh, racine agrandie, Sxmo dwm par apk en Wi-Fi | **Sxmo affiché** (fond d'écran et éléments) | Écran = pan obligatoire ; pas de VT, donc pas d'autologin |
-| 22 | Écran d'état maison (Python + Pillow, pan direct), captures d'écran, /home sur USERDATA | **Écran d'état v2 validé par capture, /home = 22 Go libres** | Une capture distante permet d'itérer sur l'UI sans le téléphone en main |
-| 23 | Renommage en androidPi1, MAC Wi-Fi fixée, avahi (mDNS) | **`ssh androidPi1` depuis Windows**, sans IP | IP perdue après redémarrage à cause de la MAC aléatoire ; noyau paranoid network (GID 3003) |
+| 1 | pmOS boot.img (v0, zstd) in BOOT, sparse rootfs in SYSTEM | Loop, no USB | — |
+| 2 | Header v1, KASLR off, stock kernel, gzip, built-in initramfs | Loop every time | `skip_initramfs` in the DTB (found at attempt 3) |
+| 3 | Our kernel with `skip_initramfs` neutralized | Nothing in 60 s | — |
+| 4 | + `--direct-io=off`, `panic=0` | Frozen on the warning | Frozen ≠ crashed (see pitfalls.md) |
+| 5 | Official TWRP in RECOVERY | Works | adb workstation |
+| 6 | Reading SYSTEM from TWRP | GPT (1st MB) zeroed | Sparse flashing unreliable |
+| 7 | Our kernel, GPT restored | **USB "POSTMARKETOS" seen once** | Only success of our kernel |
+| 8 | + probe after USB | Frozen, nothing written | — |
+| 9 | TWRP kernel + our ramdisk, BOOT | Loop, KPON | The TWRP kernel obeys `skip_initramfs` |
+| 10 | TWRP kernel, `skip_initramfs` string renamed | Frozen, nothing written (probe too late) | — |
+| 11 | Our kernel + markers from the very start | Nothing written, even with a background writer (validated in TWRP) | /init does not run with our kernel |
+| 12 | Our kernel + pmOS ramdisk in RECOVERY | Frozen | BOOT or RECOVERY, same thing |
+| 13 | Our kernel + TWRP ramdisk | TWRP does not boot | Our kernel is at fault |
+| 14 | **TWRP kernel + our ramdisk + markers** | **/init runs, stage 2 reached** | Culprits: our kernel, then USB and subpartitions |
+| 15 | Subpartition diagnosis in TWRP | `pmOS_root` unreadable: 1st MB zeroed | SYSTEM rewritten in full from TWRP, md5 OK |
+| 16 | "TWRP-like" USB hook, generic code active | UDC -22, empty functions | The generic failure leaves an unrecoverable state |
+| 17 | Live NCM test in TWRP | Windows sees UsbNcm "Up" | The sequence is right |
+| 18 | Generic USB configuration disabled + full hook | **`ncm0` 172.16.42.1, switch_root, real system up to 190 s+** | Windows: NCM frames rejected (`ncm_unwrap_ntb Dropped`) |
+| 19 | Phone passed to WSL (usbipd, `cdc_ncm`) | **Ping OK, SSH OK at 22:01** (sshd up at 21:57, boot at 21:53) | Windows is the problem, not the phone |
+| 20 | NetworkManager installed offline, VENDOR and EFS mounted | **Wi-Fi connected (192.168.1.78), SSH from Windows over Wi-Fi** | The Wi-Fi firmware comes from Android's VENDOR partition |
+| 21 | Charge limit, fb-refresh, root grown, Sxmo dwm via apk over Wi-Fi | **Sxmo displayed** (wallpaper and elements) | Screen = pan required; no VT, so no autologin |
+| 22 | Home-made status screen (Python + Pillow, direct pan), screenshots, /home on USERDATA | **Status screen v2 validated by screenshot, /home = 22 GB free** | A remote screenshot allows iterating on the UI without the phone in hand |
+| 23 | Renamed to androidPi1, Wi-Fi MAC fixed, avahi (mDNS) | **`ssh androidPi1` from Windows**, no IP needed | IP lost after reboot because of the random MAC; paranoid network kernel (GID 3003) |
 
-Relecture Opus (après l'essai 14) : surveiller l'USB plus longtemps, ne pas interpréter l'écran figé, ne pas mélanger RNDIS et NCM.
+Opus review (after attempt 14): watch USB longer, do not interpret the frozen screen, do not mix RNDIS and NCM.
