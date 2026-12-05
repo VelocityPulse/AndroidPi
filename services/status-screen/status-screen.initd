@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+
+description="Status screen: wakes on button or touch, sleeps after a timeout"
+supervisor=supervise-daemon
+command=/usr/local/bin/status-screen
+command_user=root
+
+# Show the same charge window as the charge-limit service.
+[ -f /etc/conf.d/charge-limit ] && . /etc/conf.d/charge-limit
+export SCREEN_TIMEOUT SCREEN_BRIGHTNESS SCREEN_SERVICES CHARGE_LIMIT_LOW CHARGE_LIMIT_HIGH
+
+depend() {
+	need localmount
+	after networkmanager
+}

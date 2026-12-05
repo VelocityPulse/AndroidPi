@@ -1,0 +1,7 @@
+MPON
+
+cat: /proc/reset_reason_extra_info: No such file or directory
+
+0
+
+cat: /proc/auto_comment: No such device

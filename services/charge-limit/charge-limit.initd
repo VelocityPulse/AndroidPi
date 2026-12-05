@@ -1,0 +1,17 @@
+#!/sbin/openrc-run
+
+description="Keep the battery between two charge levels (Samsung slate mode)"
+supervisor=supervise-daemon
+command=/usr/local/bin/charge-limit
+command_user=root
+export CHARGE_LIMIT_HIGH CHARGE_LIMIT_LOW CHARGE_LIMIT_INTERVAL
+
+depend() {
+	need localmount
+	after bootmisc
+}
+
+stop_post() {
+	# Never leave charging disabled when the service is not running.
+	echo 0 > /sys/class/power_supply/battery/batt_slate_mode
+}

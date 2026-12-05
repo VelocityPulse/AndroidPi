@@ -1,0 +1,24 @@
+# DEBUG PROBE (temporary): dump boot state to the raw CACHE partition every 3 s
+(
+	cache=""
+	while true; do
+		if [ -z "$cache" ]; then
+			for d in /sys/class/block/mmcblk0p*; do
+				grep -q "PARTNAME=cache" "$d/uevent" 2>/dev/null && cache="/dev/$(basename "$d")"
+			done
+		fi
+		{
+			echo "== PROBE uptime $(cat /proc/uptime) cache=$cache"
+			echo "== INIT LOG"; cat /pmOS_init.log
+			echo "== NET"; ifconfig -a
+			echo "== GADGET"; ls -lR /sys/kernel/config/usb_gadget/ 2>&1 | head -80
+			echo "== ANDROID_USB"; for f in functions enable state; do echo "$f: $(cat /sys/class/android_usb/android0/$f 2>&1)"; done
+			echo "== UDC"; ls /sys/class/udc; cat /sys/class/udc/*/state 2>&1
+			echo "== PS"; ps
+			echo "== MOUNTS"; cat /proc/mounts
+			echo "== DMESG"; dmesg
+		} > /probe.txt 2>&1
+		[ -n "$cache" ] && [ -b "$cache" ] && dd if=/probe.txt of="$cache" bs=4096 2>/dev/null && sync
+		sleep 3
+	done
+) &

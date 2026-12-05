@@ -1,0 +1,5 @@
+# Charging stops at CHARGE_LIMIT_HIGH percent and resumes at CHARGE_LIMIT_LOW.
+CHARGE_LIMIT_HIGH=55
+CHARGE_LIMIT_LOW=45
+# Seconds between two battery checks.
+CHARGE_LIMIT_INTERVAL=60

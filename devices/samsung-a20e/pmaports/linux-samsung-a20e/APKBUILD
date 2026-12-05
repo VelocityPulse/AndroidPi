@@ -1,0 +1,60 @@
+# Reference: <https://postmarketos.org/vendorkernel>
+# Kernel: faveoled's A20e downstream kernel with Nura patches applied.
+# Kernel config based on: arch/arm64/configs/a20e_pmos_defconfig
+
+maintainer=""
+pkgname=linux-samsung-a20e
+pkgver=4.4.177
+pkgrel=3
+pkgdesc="Samsung Galaxy A20e kernel fork"
+arch="aarch64"
+_carch="arm64"
+_flavor="samsung-a20e"
+url="https://kernel.org"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="bash bc bison devicepkg-dev flex openssl-dev perl python3 gcc6"
+
+# Compiler: GCC 6 (the wiki builds this kernel with envkernel.sh --gcc6)
+if [ "${CC:0:5}" != "gcc6-" ]; then
+	CC="gcc6-$CC"
+	HOSTCC="gcc6-gcc"
+	CROSS_COMPILE="gcc6-$CROSS_COMPILE"
+fi
+
+# Source
+_repository="android_kernel_exynos_7885"
+_commit="b1ac9888445d87dff44720553140f9adf8f31f4b"
+_config="config-$_flavor.$arch"
+source="
+	$pkgname-$_commit.tar.gz::https://github.com/faveoled/$_repository/archive/$_commit.tar.gz
+	$_config
+"
+builddir="$srcdir/$_repository-$_commit"
+_outdir="out"
+
+prepare() {
+	default_prepare
+	. downstreamkernel_prepare
+	# The stock DTB passes "skip_initramfs" (Android system-as-root boot),
+	# which makes the kernel ignore the initramfs and try to mount SYSTEM
+	# directly, then panic and reboot. Ignore that parameter.
+	sed -i 's/do_skip_initramfs = 1;/do_skip_initramfs = 0;/' init/initramfs.c
+	grep -q 'do_skip_initramfs = 0;' init/initramfs.c
+}
+
+build() {
+	unset LDFLAGS
+	# Out-of-tree build: the firmware blob is included by a path relative
+	# to the output directory, so copy it there first.
+	mkdir -p "$_outdir/firmware"
+	cp firmware/exynos7885_acpm_fvp.fw "$_outdir/firmware/"
+	make O="$_outdir" ARCH="$_carch" CC="${CC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1 ))-postmarketOS"
+}
+
+package() {
+	downstreamkernel_package "$builddir" "$pkgdir" "$_carch" "$_flavor" "$_outdir"
+}
+
+sha512sums="SKIP"

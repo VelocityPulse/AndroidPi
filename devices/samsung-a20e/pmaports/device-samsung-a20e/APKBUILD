@@ -1,0 +1,24 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# Local port, based on the archived device-samsung-a20 package.
+maintainer=""
+pkgname=device-samsung-a20e
+pkgdesc="Samsung Galaxy A20e"
+pkgver=2
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="postmarketos-base linux-samsung-a20e mkbootimg"
+makedepends="devicepkg-dev"
+source="deviceinfo kernel-cmdline.conf initfs-hook.sh"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+}
+
+sha512sums="SKIP"

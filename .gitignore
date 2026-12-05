@@ -1,0 +1,22 @@
+# Heavy, proprietary or re-downloadable binaries stay local
+devices/*/local/
+tools/
+
+# Flashable images and archives, wherever they end up
+*.img
+*.img.lz4
+*.tar
+*.tar.md5
+*.zip
+*.exe
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

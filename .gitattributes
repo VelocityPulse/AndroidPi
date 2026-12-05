@@ -1,0 +1,19 @@
+* text=auto
+
+# Scripts and files that run on the phone or in WSL must keep LF endings
+*.sh text eol=lf
+*.py text eol=lf
+*.initd text eol=lf
+*.confd text eol=lf
+*.snippet text eol=lf
+APKBUILD text eol=lf
+deviceinfo text eol=lf
+*.conf text eol=lf
+*.aarch64 text eol=lf
+
+# Windows scripts
+*.ps1 text eol=crlf
+
+# Binary data
+*.bin binary
+*.png binary
