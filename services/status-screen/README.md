@@ -6,9 +6,10 @@ button or a touch wakes it.
 
 Two implementations for now:
 
-- **Rust** (`src/`), meant to replace the Python one. Not run on a phone yet.
-- **Python** (`status-screen.py`), the one installed on the A20e. Delete it once
-  the Rust binary is validated on the device.
+- **Rust** (`src/`), installed on the A20e since 2026-12-12. Buttons and touch
+  still have to be checked on the device with it.
+- **Python** (`status-screen.py`), the previous one. Delete it once the Rust
+  binary is validated.
 
 The binary is a drop-in replacement: same path, same OpenRC script, environment
 variables, history file, PID file and SIGUSR1 screenshots (`status-screenshot`).
