@@ -11,7 +11,7 @@ pub const KEY_POWER: u16 = 116;
 
 pub const PAGES: usize = 2;
 /// Seconds between two redraws while awake.
-const REFRESH: f64 = 2.0;
+const REFRESH: f64 = 1.0;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
 /// The power menu closes itself after this idle time.
@@ -354,8 +354,8 @@ mod tests {
     #[test]
     fn countdown_ticks_do_not_reload_data() {
         let mut ui = awake();
-        assert!(matches!(ui.step(101.0), Action::Show { render: false, .. }));
-        assert!(matches!(ui.step(102.2), Action::Show { render: true, .. }));
+        assert!(matches!(ui.step(100.5), Action::Show { render: false, .. }));
+        assert!(matches!(ui.step(101.2), Action::Show { render: true, .. }));
     }
 
     #[test]
