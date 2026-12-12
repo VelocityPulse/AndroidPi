@@ -13,11 +13,11 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use status_screen::canvas::{Canvas, Fonts};
+use status_screen::canvas::{Canvas, Fonts, Rect};
 use status_screen::config::Config;
 use status_screen::painter::{PULSE_PAGE, Painter};
 use status_screen::pulse::Pulse;
-use status_screen::pulse_page::{PulseInfo, live_rects};
+use status_screen::pulse_page::{Part, PulseInfo};
 use status_screen::text;
 use status_screen::ui::{Action, Choice, Redraw, Ui};
 
@@ -95,6 +95,9 @@ struct Live {
     /// Seconds between frames and seconds to make one, both averaged.
     interval: f64,
     cost: f64,
+    /// Frames drawn, and the boxes the last one changed.
+    count: u32,
+    drawn: Vec<Rect>,
 }
 
 impl Live {
@@ -172,7 +175,13 @@ impl Daemon {
             }
             PULSE_PAGE => {
                 self.pulse.advance(now);
-                self.painter.pulse_frame(target, &self.pulse);
+                self.live.count = self.live.count.wrapping_add(1);
+                let part = if self.live.count.is_multiple_of(2) {
+                    Part::Graphs
+                } else {
+                    Part::Battery
+                };
+                self.live.drawn = self.painter.pulse_frame(target, &self.pulse, part);
             }
             _ => {
                 let cores = self.processes.cores(now);
@@ -290,7 +299,7 @@ impl Daemon {
                 let plain = remaining > self.config.dim_before;
                 if live && plain && redraw == Redraw::Gauges && self.live.clean {
                     // Thirty times a second: only what moves goes to the screen.
-                    self.screen.show_rects(&b.frame, &live_rects(width));
+                    self.screen.show_rects(&b.frame, &self.live.drawn);
                 } else {
                     match menu {
                         Some(selected) => {

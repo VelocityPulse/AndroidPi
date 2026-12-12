@@ -11,7 +11,7 @@ use status_screen::data::*;
 use status_screen::history::{self, History};
 use status_screen::painter::Painter;
 use status_screen::pulse::{CoreReading, Fast, Pulse, Slow};
-use status_screen::pulse_page::{PulseInfo, live_rects};
+use status_screen::pulse_page::{Part, PulseInfo};
 use status_screen::text;
 
 const WIDTH: u32 = 720;
@@ -212,23 +212,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         let start = std::time::Instant::now();
         for i in 0..200 {
             moving.advance(30.0 + f64::from(i) / 30.0);
-            painter.pulse_frame(&mut frame, &moving);
-            copy_rects(&mut screen, &frame, &live_rects(WIDTH));
+            let part = [Part::Graphs, Part::Battery][i as usize % 2];
+            let drawn = painter.pulse_frame(&mut frame, &moving, part);
+            copy_rects(&mut screen, &frame, &drawn);
         }
         std::hint::black_box(&screen);
         println!("live page: {:?} per frame", start.elapsed() / 200);
     }
     let start = std::time::Instant::now();
     let mut partial = live.clone();
-    painter.pulse_frame(&mut partial, &pulse);
+    painter.pulse_frame(&mut partial, &pulse, Part::All);
     println!("live page: one frame in {:?}", start.elapsed());
     assert!(partial.pixels() == live.pixels(), "a frame left traces");
     // Nothing outside the live boxes may change from one frame to the next.
     let mut moved = Pulse::default();
     moved.slow = pulse.slow.clone();
-    painter.pulse_frame(&mut partial, &moved);
+    let drawn = painter.pulse_frame(&mut partial, &moved, Part::All);
     let mut expected = live.pixels().to_vec();
-    copy_rects(&mut expected, &partial, &live_rects(WIDTH));
+    copy_rects(&mut expected, &partial, &drawn);
     assert!(expected == partial.pixels(), "drawn outside the live boxes");
     std::fs::write(out.join("screenshot-3.png"), live.png()?)?;
 

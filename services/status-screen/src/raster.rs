@@ -31,6 +31,8 @@ pub const DISC: f32 = 128.0;
 const SWEEP: (f32, f32) = (134.0, 140.0);
 const CELLS: (f32, f32) = (152.0, 282.0);
 const SPEED: (f32, f32) = (290.0, 297.0);
+/// Boxes `Reactor::bounds` cuts the circle into.
+pub const BANDS: usize = 8;
 /// Cells per core.
 pub const SEGMENTS: usize = 12;
 const SEGMENT_GAP: f32 = 3.0;
@@ -228,10 +230,19 @@ impl Reactor {
         self.cores
     }
 
-    /// Screen box of everything `draw` paints, around (`cx`, `cy`).
-    pub fn bounds(cx: f32, cy: f32) -> Rect {
+    /// Screen boxes covering everything `draw` paints, around (`cx`, `cy`):
+    /// bands following the circle, so that little else gets copied.
+    pub fn bounds(cx: f32, cy: f32) -> [Rect; BANDS] {
         let r = SPEED.1 + 2.0;
-        Rect::new(cx - r, cy - r, cx + r, cy + r)
+        let height = 2.0 * r / BANDS as f32;
+        std::array::from_fn(|i| {
+            let top = -r + height * i as f32;
+            let (top, bottom) = (top.floor(), (top + height).ceil());
+            // The widest row of the band is the one nearest the centre.
+            let nearest = top.max(0.0).min(bottom);
+            let half = (r * r - nearest * nearest).max(0.0).sqrt().ceil();
+            Rect::new(cx - half, cy + top, cx + half, cy + bottom)
+        })
     }
 
     /// The canvas must be the size given to `new`.
@@ -315,8 +326,9 @@ struct Column {
     /// Height of the curve above the baseline, negative without data.
     top: f32,
     inverse: f32,
-    /// Turns a vertical distance into the distance to a sloping line.
-    flatten: f32,
+    /// Heights the line spans here, to join it to the previous column.
+    low: f32,
+    high: f32,
 }
 
 /// A filled curve with a glowing edge. `levels` holds one value from 0 to 1 per
@@ -340,12 +352,14 @@ pub fn area(
     let columns: Vec<Column> = (0..x1 - x0)
         .map(|i| {
             let top = levels.get(i).copied().flatten().map(rise);
-            let slope = top.zip(previous).map_or(0.0, |(a, b): (f32, f32)| a - b);
+            let before: Option<f32> = previous.or(top);
             previous = top;
+            let (top, before) = (top.unwrap_or(-1.0), before.unwrap_or(-1.0));
             Column {
-                top: top.unwrap_or(-1.0),
-                inverse: top.map_or(0.0, |t| 1.0 / t),
-                flatten: 1.0 / (1.0 + slope * slope).sqrt(),
+                top,
+                inverse: 1.0 / top.max(1.0),
+                low: top.min(before),
+                high: top.max(before),
             }
         })
         .collect();
@@ -366,17 +380,16 @@ pub fn area(
         };
         let row = &mut data[y * width + x0..y * width + x1];
         for (pixel, column) in row.iter_mut().zip(&columns) {
-            let gap = above - column.top;
-            let distance = gap.abs() * column.flatten;
-            if column.top < 0.0 || (gap > 0.0 && distance >= REACH) {
+            if column.top < 0.0 || above - column.high >= REACH {
                 *pixel = blank;
                 continue;
             }
             let mut rgb = under;
-            if gap < 0.0 {
+            if above < column.top {
                 let part = above * column.inverse;
                 rgb = mix(rgb, colour, 15 + (87.0 * part * part) as u32);
             }
+            let distance = (column.low - above).max(above - column.high).max(0.0);
             if distance < REACH {
                 rgb = mix(rgb, colour, edge[(distance * FINE) as usize]);
             }

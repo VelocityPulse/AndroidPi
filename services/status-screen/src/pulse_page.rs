@@ -22,15 +22,20 @@ const NET_CARD: (f32, f32) = (TOP + 986.0, TOP + 1140.0);
 const TILES: (f32, f32) = (TOP + 1152.0, TOP + 1292.0);
 const HEAT_CARD: (f32, f32) = (TOP + 1304.0, TOP + 1382.0);
 
-/// The parts of the screen that change from one frame to the next.
-pub fn live_rects(width: u32) -> [Rect; 4] {
-    let width = width as f32;
+/// What a frame redraws besides the reactor: the graphs and the battery take
+/// turns, they move slowly enough for fifteen frames a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Graphs,
+    Battery,
+    All,
+}
+
+fn graph_boxes(width: f32) -> [Rect; 2] {
     let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
     [
-        Reactor::bounds((width / 2.0).floor(), CENTER_Y),
         Rect::new(x0, CPU_CARD.0 + PAD + 36.0, x1, CPU_CARD.1 - PAD),
         Rect::new(x0, NET_CARD.0 + PAD + 34.0, x1, NET_CARD.1 - PAD + 4.0),
-        battery_box(width),
     ]
 }
 
@@ -105,9 +110,7 @@ impl Painter {
         y = NET_CARD.0;
         self.panel(c, NET_CARD, MARGIN, width - MARGIN);
         self.text(c, left + 10.0, y + PAD, text::NET_GRAPH, Style::Small, DIM);
-        let latest = |series: &crate::pulse::Series, now: f64| {
-            series.resample(now - 1.0, now, 2)[1].unwrap_or(0.0)
-        };
+        let latest = |series: &crate::pulse::Series, now: f64| series.mean_since(now - 2.0);
         let now = pulse.time_of_frame();
         let down = format!("↓ {}", rate(latest(&pulse.rx_series, now)));
         let up = format!("↑ {}", rate(latest(&pulse.tx_series, now)));
@@ -124,11 +127,12 @@ impl Painter {
             String::new()
         };
         self.footer(c, &message, PULSE_PAGE);
-        self.pulse_frame(c, pulse);
+        self.pulse_frame(c, pulse, Part::All);
     }
 
-    /// The animated parts alone, over a page drawn by `pulse`.
-    pub fn pulse_frame(&mut self, c: &mut Canvas, pulse: &Pulse) {
+    /// The animated parts alone, over a page drawn by `pulse`. Returns the boxes
+    /// that were redrawn.
+    pub fn pulse_frame(&mut self, c: &mut Canvas, pulse: &Pulse, part: Part) -> Vec<Rect> {
         let width = c.width() as f32;
         let cx = (width / 2.0).floor();
         let cores = pulse.cores.len().max(1);
@@ -162,8 +166,16 @@ impl Painter {
             self.text_center(c, cx, CENTER_Y + 68.0, &label, Style::Value, heat_colour(t));
         }
 
-        self.graphs(c, pulse);
-        self.battery_tile(c, pulse);
+        let mut drawn = Reactor::bounds(cx, CENTER_Y).to_vec();
+        if part != Part::Battery {
+            self.graphs(c, pulse);
+            drawn.extend(graph_boxes(width));
+        }
+        if part != Part::Graphs {
+            self.battery_tile(c, pulse);
+            drawn.push(battery_box(width));
+        }
+        drawn
     }
 
     /// Drop what only speeds the drawing up.

@@ -83,6 +83,13 @@ impl Series {
         }
     }
 
+    /// Average of the readings from `time` on, 0 without any.
+    pub fn mean_since(&self, time: f64) -> f64 {
+        let recent = self.points.iter().rev().take_while(|(t, _)| *t >= time);
+        let (sum, count) = recent.fold((0.0, 0), |(sum, n), (_, v)| (sum + v, n + 1));
+        sum / f64::from(count.max(1))
+    }
+
     pub fn max(&self) -> f64 {
         self.points.iter().fold(0.0, |max, &(_, v)| v.max(max))
     }
@@ -270,6 +277,10 @@ mod tests {
         assert_eq!(values, [None, None, Some(0.0), Some(0.5), Some(1.0)]);
         series.push(100.0, 0.25);
         assert_eq!(series.max(), 0.25);
+        series.push(100.5, 0.75);
+        assert_eq!(series.mean_since(99.0), 0.5);
+        assert_eq!(series.mean_since(100.2), 0.75);
+        assert_eq!(series.mean_since(200.0), 0.0);
         for i in 0..500 {
             series.push(100.0 + f64::from(i) * 0.1, 0.0);
         }
