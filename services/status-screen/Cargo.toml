@@ -1,0 +1,24 @@
+[package]
+name = "status-screen"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Touch status screen for a headless phone server (Samsung decon framebuffer)"
+
+[dependencies]
+ab_glyph = "0.2"
+serde_json = "1"
+tiny-skia = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+# The phone is slow and has little memory: trade build time on the PC for
+# faster and smaller code on the device.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

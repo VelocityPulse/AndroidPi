@@ -1,0 +1,94 @@
+//! User-facing text. The device screens of this project are in English.
+
+pub const BATTERY: &str = "Battery";
+pub const NETWORK: &str = "Network";
+pub const SYSTEM: &str = "System";
+pub const SERVICES: &str = "Services";
+pub const CHARGING: &str = "Charging";
+pub const DISCHARGING: &str = "On battery";
+pub const PAUSED: &str = "Charging paused";
+pub const FULL: &str = "Full";
+pub const NO_WIFI: &str = "Wi-Fi not connected";
+pub const TEMPERATURES: &str = "Temperatures";
+pub const BIG_CORES: &str = "Big cores";
+pub const LITTLE_CORES: &str = "Little cores";
+pub const GPU: &str = "GPU";
+pub const MEMORY: &str = "Memory";
+pub const HISTORY: &str = "Last 6 hours";
+pub const HINT: &str = "Swipe: page · Long press: power";
+pub const POWER_MENU: &str = "Power";
+pub const POWER_MENU_HELP: &str = "Tap a choice, or volume then power";
+pub const POWEROFF: &str = "Power off";
+pub const REBOOT: &str = "Reboot";
+pub const CANCEL: &str = "Cancel";
+pub const POWEROFF_NOW: &str = "Powering off…";
+pub const REBOOT_NOW: &str = "Rebooting…";
+pub const REBOOT_WAIT: &str = "The server will be back in about 4 minutes";
+pub const POWEROFF_WAIT: &str = "Hold power to turn it back on";
+pub const PROCESSES: &str = "Processes";
+pub const CORES: &str = "Cores";
+pub const MEMORY_SWAP: &str = "Memory and swap";
+pub const SWAP: &str = "Swap";
+pub const SWAP_OFF: &str = "off";
+pub const COL_PID: &str = "PID";
+pub const COL_USER: &str = "USER";
+pub const COL_CPU: &str = "CPU%";
+pub const COL_MEM: &str = "MEM";
+pub const COL_CMD: &str = "COMMAND";
+pub const DAYS: &str = "d";
+
+pub const WEEKDAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+pub fn charge_range(low: i64, high: i64) -> String {
+    format!("Range {low}–{high}%")
+}
+
+pub fn cpu(cpus: usize) -> String {
+    format!("Processor ({cpus} cores)")
+}
+
+pub fn disk(mount: &str) -> String {
+    format!("Disk {mount}")
+}
+
+pub fn up(uptime: &str) -> String {
+    format!("up {uptime}")
+}
+
+pub fn free(free: &str) -> String {
+    format!("{free} free")
+}
+
+pub fn updated(time: &str) -> String {
+    format!("Updated at {time}")
+}
+
+pub fn sleep_soon(seconds: u64) -> String {
+    format!("Sleep in {seconds} s · tap to stay awake")
+}
+
+pub fn tasks(total: usize, running: usize) -> String {
+    format!("{total} processes · {running} running")
+}

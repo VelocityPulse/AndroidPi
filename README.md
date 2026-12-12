@@ -24,7 +24,7 @@ docs/                       Cross-cutting knowledge, valid for all devices
   checking-charge-limit.md  How to check whether a model allows capping the charge
 services/                   OpenRC services reusable from one device to another
   charge-limit/             Charge cap (batt_slate_mode of Samsung kernels)
-  status-screen/            Touch status screen (battery, network, system, processes)
+  status-screen/            Touch status screen (battery, network, system, processes), Rust and Python
   fb-refresh/               Samsung framebuffer refresh (replaced by status-screen)
 devices/<device>/           One folder per phone
   README.md                 Device index

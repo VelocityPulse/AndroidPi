@@ -1,0 +1,5 @@
+# Static aarch64 binary for the phone, cross-compiled from any host: rust-lld and
+# the musl files shipped with the Rust target are enough, no C toolchain needed.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+rustflags = ["-C", "target-cpu=cortex-a53"]
