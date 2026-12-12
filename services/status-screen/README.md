@@ -6,8 +6,8 @@ button or a touch wakes it.
 
 Two implementations for now:
 
-- **Rust** (`src/`), installed on the A20e since 2026-12-12. Buttons and touch
-  still have to be checked on the device with it.
+- **Rust** (`src/`), installed on the A20e since 2026-12-12. Touch works; the
+  physical buttons still have to be checked with it.
 - **Python** (`status-screen.py`), the previous one. Delete it once the Rust
   binary is validated.
 
