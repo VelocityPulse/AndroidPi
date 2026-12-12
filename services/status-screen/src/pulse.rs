@@ -292,6 +292,9 @@ impl Pulse {
     /// their latest reading, and move from there.
     pub fn set_table(&mut self, data: ProcessTable) {
         let before = self.table.take().map(|t| t.rows).unwrap_or_default();
+        // Newcomers rise from below the screen instead of landing on a row
+        // that has not left yet.
+        let first = before.is_empty();
         let rows = data
             .processes
             .iter()
@@ -303,7 +306,14 @@ impl Pulse {
                 Row {
                     index,
                     pid: p.pid,
-                    place: old.map_or(index as f64, |r| r.place),
+                    place: old.map_or(
+                        if first {
+                            index as f64
+                        } else {
+                            TABLE_ROWS as f64
+                        },
+                        |r| r.place,
+                    ),
                     cpu,
                     share: old.map_or((cpu / 100.0).clamp(0.0, 1.0), |r| r.share),
                     changed: true,
@@ -452,6 +462,10 @@ mod tests {
         assert!(rows[1].changed && !rows[0].changed);
         assert!(rows[1].share > 0.5 && rows[1].share < 0.8);
         assert_eq!(pulse.row_pids(), [2, 1]);
+        // A newcomer starts below the screen, the others where they were.
+        pulse.set_table(table([(3, 70.0), (2, 1.0)]));
+        let rows = &pulse.table.as_ref().unwrap().rows;
+        assert_eq!((rows[0].place, rows[1].place), (TABLE_ROWS as f64, 0.0));
     }
 
     #[test]
