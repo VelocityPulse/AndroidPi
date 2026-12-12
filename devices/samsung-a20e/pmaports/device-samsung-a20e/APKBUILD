@@ -3,7 +3,7 @@
 maintainer=""
 pkgname=device-samsung-a20e
 pkgdesc="Samsung Galaxy A20e"
-pkgver=2
+pkgver=4
 pkgrel=0
 url="https://postmarketos.org"
 license="MIT"

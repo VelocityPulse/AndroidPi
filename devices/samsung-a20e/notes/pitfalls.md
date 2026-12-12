@@ -25,6 +25,10 @@ Format: symptom → cause → workaround. Confidence in parentheses when the cau
 - **TWRP restarts by itself at boot.** → An `adb reboot recovery` left "boot-recovery" in MISC (p14), and a non-TWRP image in RECOVERY does not clear it. → Boot TWRP once, it clears the instruction.
 - **Pressing Volume up while pmOS boots** sends it to the debug shell (`check_keys`), with a USB log disk.
 
+- **Boot loop right after flashing a new initramfs.** → The xz initramfs was compressed with `xz -9` (64 MiB dictionary): the kernel allocates the dictionary while unpacking and fails very early. → `--lzma2=preset=9e,dict=1MiB` (what the working image used). Check with `xz -lvv`.
+- **Samsung logo for about 75 s, then black screen.** Not a loop: the screen is turned off by `screen-off.start` once booted. A real loop shows the logo restarting every few seconds.
+- **Boot stuck for about 180 s in udev.** → The `s5p-mfc` video codec (`/dev/video6..9`) requests the firmware `mfc` every time `v4l_id` opens it, falls back to the userspace helper (nothing answers) and waits `/sys/class/firmware/timeout` = 60 s, three times. → `echo 1 > /sys/class/firmware/timeout` in the initramfs hook (global, survives switch_root). The MFC itself stays unusable (no firmware), which is fine here.
+
 ## USB networking
 
 - **`Couldn't write UDC` (-22) and `bind fails: -19`.** → The Samsung composite driver (`CONFIG_USB_ANDROID_SAMSUNG_COMPOSITE`) only binds the functions chosen in `/sys/class/android_usb/android0/functions`. That choice must be made **before** writing the UDC. pmOS generic code writes the UDC first, fails, and leaves the gadget in an unrecoverable state. → Disable the generic `setup_usb_network` and build the gadget in the hook, in TWRP's order: link `ncm.usb0` into `c.1`, `echo ncm > android0/functions`, write the UDC, then `echo 1 > android0/enable`.
@@ -62,6 +66,8 @@ Format: symptom → cause → workaround. Confidence in parentheses when the cau
 - **Sxmo shows** wallpaper and bar (22:28). "No deviceprofile found samsung,armv8": a Sxmo device profile is missing (buttons, rotation, touch).
 - **Sxmo is deliberately minimalist** (menus via volume buttons, gestures). Phosh and Plasma are impossible without GPU or DRM.
 
+- **Sxmo installs passwordless doas rules** for the `wheel` group in `/etc/doas.d/50-sxmo.conf` (poweroff, reboot, rtcwake, writes to `/sys/power/*`, modem and Bluetooth services), and `user` is in `wheel`. → The two poweroff rules (`cmd poweroff` and `cmd busybox args poweroff`) were removed on 2026-12-05, backup in `/root/50-sxmo.conf.bak`. Test a rule as `user` without side effects with `doas -n reboot --help` (busybox prints its usage). `doas -C` run as root checks the rule for root, not for `user`.
+
 ## Home-made status screen
 
 - **Load average useless**: about 20 at idle, because of Samsung kernel threads in D state. → Measure CPU usage by differences on `/proc/stat`.
@@ -81,9 +87,17 @@ Format: symptom → cause → workaround. Confidence in parentheses when the cau
 
 ## Packages
 
+- **A device package cannot reliably override a file of postmarketos-initramfs.** Two file lists in `/usr/share/mkinitfs/files/` mapping to the same destination (`/init_functions.sh`) both end up in the cpio, and the winner is random (3 builds out of 8 had the fix). → Apply the fixes to the unpacked initramfs in `scripts/build-boot.sh`. If a patched file is ever appended as a second cpio instead, note the kernel overwrites files in place without truncating (untested here), so a patched file must not get shorter.
+
 - **Root filesystem not grown**: the pmOS_root partition was indeed extended to 3.6 GB inside SYSTEM at first boot, but not the ext4 (218 MB, 97% full after Python). → `apk add e2fsprogs-extra` then `resize2fs /dev/loop0p2`, online.
 - **"UNTRUSTED signature" on pmOS packages copied by hand**: the Nura mirror signs each package with `pmos@local-…` keys missing from the keyring. The signed APKINDEX is what counts. → Do not copy .apk files: give the phone Internet access (Wi-Fi) and run `apk update && apk add` normally. Do not use `--allow-untrusted`.
 - **`apk fetch` in the pmbootstrap chroot** reuses the .apk files from the shared cache. Handy for Alpine packages, but they fail signature verification once separated from their index.
+
+## Flashing from the running phone
+
+- **Verifying a partition with `dd bs=1 count=N` takes minutes** (36 million reads) and prints nothing, which looks like a frozen script and invites closing the window. → `head -c N /dev/mmcblk0p15 | md5sum`.
+- **BOOT (p15) can be written from the phone itself** as root (`doas sh scripts/flash-boot-on-phone.sh image`): no Download mode and no TWRP needed. If the image does not boot, TWRP is still reachable (RECOVERY is a separate partition): Volume down + Power until off, then Volume up + Power.
+- `PARTNAME` in `/sys/class/block/mmcblk0p15/uevent` is lowercase (`boot`).
 
 ## Logs and diagnostics
 
@@ -92,3 +106,9 @@ Format: symptom → cause → workaround. Confidence in parentheses when the cau
 - **Markers written too early**: before the eMMC is enumerated, `/sys/class/block/mmcblk0p*` does not exist. → Write to a file in RAM, and let a background process copy it to CACHE when the partition appears.
 - **TWRP mount rejects `-o loop,offset`** on a partition. → Retrieve the region with `adb exec-out dd …` and mount it in WSL (`-o loop,ro,noload`).
 - **Ubuntu's `sh -n` (dash) rejects `init_functions.sh`** (`exec > >(…)`). That is expected: the script targets busybox ash.
+
+## Building the physwizz kernel
+
+- **`recursive inclusion detected` in `fs/sdcardfs//Kconfig`.** → `ANDROID_MAJOR_VERSION` and `PLATFORM_VERSION` must be set (the tree's `build_kernel.sh` exports them: `r` and `11`).
+- **`multiple definition of yylloc` in `scripts/dtc`.** → GCC 10+ host compiler. → Declare it `extern` in the lexer.
+- **`unknown field 'read_hrtime'` (rtc-s2mpu08), `CONN_GADGET_IOCTL_* undeclared`.** → The public tree is not the exact source of the TWRP kernel: two drivers do not build with its config. Both fixed by `sed` in the APKBUILD. `make -k` lists all such errors in one pass.

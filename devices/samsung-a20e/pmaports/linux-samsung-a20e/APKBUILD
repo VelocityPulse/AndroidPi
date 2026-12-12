@@ -1,12 +1,14 @@
 # Reference: <https://postmarketos.org/vendorkernel>
-# Kernel: faveoled's A20e downstream kernel with Nura patches applied.
-# Kernel config based on: arch/arm64/configs/a20e_pmos_defconfig
+# Kernel: physwizz's A202F (Android 11) downstream kernel, the family of the
+# kernel inside his TWRP image, which is the only one that boots on this phone.
+# (faveoled's a20e-pmos kernel, built before, almost never reaches /init.)
+# Kernel config: the one of the TWRP kernel (/proc/config.gz of the running phone).
 
 maintainer=""
 pkgname=linux-samsung-a20e
 pkgver=4.4.177
-pkgrel=3
-pkgdesc="Samsung Galaxy A20e kernel fork"
+pkgrel=4
+pkgdesc="Samsung Galaxy A20e kernel (physwizz A202F Android 11 tree)"
 arch="aarch64"
 _carch="arm64"
 _flavor="samsung-a20e"
@@ -22,12 +24,16 @@ if [ "${CC:0:5}" != "gcc6-" ]; then
 	CROSS_COMPILE="gcc6-$CROSS_COMPILE"
 fi
 
+# The Samsung Kconfig files branch on these (set by the tree's build_kernel.sh)
+export PLATFORM_VERSION=11
+export ANDROID_MAJOR_VERSION=r
+
 # Source
-_repository="android_kernel_exynos_7885"
-_commit="b1ac9888445d87dff44720553140f9adf8f31f4b"
+_repository="a202R"
+_commit="b11913c058b8605606f8e7bc4e578df0baa96d21"
 _config="config-$_flavor.$arch"
 source="
-	$pkgname-$_commit.tar.gz::https://github.com/faveoled/$_repository/archive/$_commit.tar.gz
+	$pkgname-$_commit.tar.gz::https://github.com/physwizz/$_repository/archive/$_commit.tar.gz
 	$_config
 "
 builddir="$srcdir/$_repository-$_commit"
@@ -41,6 +47,16 @@ prepare() {
 	# directly, then panic and reboot. Ignore that parameter.
 	sed -i 's/do_skip_initramfs = 1;/do_skip_initramfs = 0;/' init/initramfs.c
 	grep -q 'do_skip_initramfs = 0;' init/initramfs.c
+	# The host compiler (GCC 10+, -fno-common) rejects dtc's duplicate yylloc
+	# definition (upstream fix: "scripts/dtc: Remove redundant YYLOC global")
+	sed -i 's/^YYLTYPE yylloc;/extern YYLTYPE yylloc;/' scripts/dtc/dtc-lexer.l scripts/dtc/dtc-lexer.lex.c_shipped
+	# This tree sets .read_hrtime unconditionally while the function exists
+	# only with CONFIG_RTC_HIGH_RES, which the TWRP kernel's config lacks
+	sed -i 's/^\t\.read_hrtime = s2m_rtc_read_hrtime,$/#ifdef CONFIG_RTC_HIGH_RES\n&\n#endif/' drivers/rtc/rtc-s2mpu08.c
+	grep -q -B1 'read_hrtime = s2m_rtc_read_hrtime' drivers/rtc/rtc-s2mpu08.c
+	# The conn_gadget ioctl numbers are only defined on "__ANDROID__" platforms
+	sed -i 's|^/\* ex) #define __ANDROID__ \*/$|#define __ANDROID__|' drivers/usb/gadget/function/f_conn_gadget.c
+	grep -q '^#define __ANDROID__' drivers/usb/gadget/function/f_conn_gadget.c
 }
 
 build() {

@@ -18,8 +18,8 @@ Everything we learn while porting postmarketOS (Nura) to the A20e. Keep it up to
 
 | Folder | Content |
 |---|---|
-| [pmaports/](pmaports/) | Port packages: `device-samsung-a20e` (deviceinfo, initramfs USB hook) and `linux-samsung-a20e` (kernel and its config) |
-| [scripts/](scripts/) | Build (`install-port.sh`, `configure.sh`, `rebuild-*.sh`), boot images (`make-bootimg.py`, `make-vbmeta-disabled.py`, `make-recovery-img.py`), flashing (`flash-boot-and-watch.ps1`, `print-pit.sh`), debugging probes (`apply-markers.*`, `probe.snippet`, `*-test.sh`) |
+| [pmaports/](pmaports/) | Port packages: `device-samsung-a20e` (deviceinfo, initramfs USB hook) and `linux-samsung-a20e` (kernel built from the physwizz tree, with its config) |
+| [scripts/](scripts/) | Build (`install-port.sh`, `configure.sh`, `build-boot.sh`), boot images (`make-bootimg.py`, `make-vbmeta-disabled.py`, `make-recovery-img.py`), flashing (`flash-boot-on-phone.sh`, `flash-boot-and-watch.ps1`, `print-pit.sh`), debugging probes (`apply-markers.*`, `probe.snippet`, `*-test.sh`) |
 | [logs/](logs/) | Phone logs: `sec_log*.txt` (Samsung kernel log), `dbg*.txt` (boot probe markers), `pit.txt` (partition table), `raw/` (raw dumps) |
 | [screenshots/](screenshots/) | Status screen captures (the Wi-Fi network name is masked) |
 | `local/` | Not versioned: stock firmware, TWRP, flashed test images |
