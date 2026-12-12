@@ -1,7 +1,7 @@
 # status-screen
 
 Touch status screen for a headless phone server: clock, battery, network,
-system, services, and an htop-like process page. The panel stays off until a
+system, services, an htop-like process page and an animated "Pulse" page. The panel stays off until a
 button or a touch wakes it.
 
 Two implementations for now:
@@ -65,6 +65,10 @@ built the same way.
   move 10 times a second, each figure covering the last half second.
 - A page follows the finger during a swipe, and goes back if released before a
   third of the screen without a flick.
+- A third page, "Pulse", animated at 30 fps: one ring sector per core, scrolling
+  processor and network curves, battery, temperatures and the 6 h of processor
+  heat that were recorded but never shown.
+- The panel sleeps after 60 s instead of 30 s (`SCREEN_TIMEOUT`).
 - A strip is left empty at the top, hidden by the corners and notch of the panel.
 - `nmcli` runs in the background, so it freezes neither gauges nor slides.
 - Text and shapes are anti-aliased; long commands are cut to the exact width.
@@ -81,5 +85,15 @@ built the same way.
 |---|---|
 | `src/ui.rs` | Wake, sleep, pages, power menu (no I/O) |
 | `src/painter.rs`, `src/canvas.rs` | Page layouts and drawing primitives |
+| `src/pulse.rs`, `src/pulse_page.rs`, `src/raster.rs` | Animation, layout and pixel loops of the Pulse page |
 | `src/parse.rs`, `src/cores.rs`, `src/history.rs`, `src/gesture.rs` | `/proc` parsers, gauge averaging, saved history, touch gestures |
 | `src/linux/` | Framebuffer, input devices, sysfs, event loop |
+
+## Cost of the Pulse page
+
+A frame takes about 9 ms on a Cortex-A53 core of the A20e, against 21 ms with
+straightforward per-pixel loops. What keeps it there: the ring is mapped to runs
+and colour tables once, pictures are walked row by row, and only the moving boxes
+are copied to the framebuffer. To time it on the device, build the preview for
+it (`cargo build --release --target aarch64-unknown-linux-musl --example
+preview`) and run it there with the DejaVu directory and an output directory.

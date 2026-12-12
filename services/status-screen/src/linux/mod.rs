@@ -3,6 +3,7 @@
 mod input;
 mod monitor;
 mod processes;
+mod pulse;
 mod screen;
 mod sys;
 
@@ -14,12 +15,15 @@ use std::time::{Duration, Instant};
 
 use status_screen::canvas::{Canvas, Fonts};
 use status_screen::config::Config;
-use status_screen::painter::Painter;
+use status_screen::painter::{PULSE_PAGE, Painter};
+use status_screen::pulse::Pulse;
+use status_screen::pulse_page::{PulseInfo, live_rects};
 use status_screen::text;
 use status_screen::ui::{Action, Choice, Redraw, Ui};
 
 use self::monitor::Monitor;
 use self::processes::Processes;
+use self::pulse::Sampler;
 use self::screen::Screen;
 
 const PIDFILE: &str = "/run/status-screen.pid";
@@ -80,12 +84,47 @@ impl Buffers {
 /// Length of the slide over a whole screen, in seconds.
 const SLIDE: f64 = 0.2;
 
+/// Bookkeeping of the animated page.
+#[derive(Default)]
+struct Live {
+    /// The screen shows the live page with nothing over it, so that a frame only
+    /// needs to refresh the moving parts.
+    clean: bool,
+    /// Time of the previous frame.
+    last: f64,
+    /// Seconds between frames and seconds to make one, both averaged.
+    interval: f64,
+    cost: f64,
+}
+
+impl Live {
+    fn frame(&mut self, start: f64, end: f64) {
+        let interval = start - self.last;
+        self.last = start;
+        if interval > 0.5 {
+            return; // the page was not being animated
+        }
+        let average = |old: f64, new: f64| {
+            if old > 0.0 {
+                old * 0.95 + new * 0.05
+            } else {
+                new
+            }
+        };
+        self.interval = average(self.interval, interval);
+        self.cost = average(self.cost, end - start);
+    }
+}
+
 struct Daemon {
     config: Config,
     screen: Screen,
     painter: Painter,
     monitor: Monitor,
     processes: Processes,
+    sampler: Sampler,
+    pulse: Pulse,
+    live: Live,
     buffers: Option<Buffers>,
     start: Instant,
 }
@@ -95,25 +134,50 @@ impl Daemon {
         self.start.elapsed().as_secs_f64()
     }
 
+    fn sample(&mut self) {
+        let now = self.now();
+        self.sampler.sample(now, &mut self.pulse, &self.monitor);
+    }
+
     fn render(&mut self, page: usize, target: &mut Canvas) {
         let now = self.now();
-        if page == 0 {
-            let status = self.monitor.collect(now);
-            self.painter.status(target, &status, &self.monitor.history);
-        } else {
-            let table = self.processes.collect(now);
-            self.painter.processes(target, &table);
+        match page {
+            0 => {
+                let status = self.monitor.collect(now);
+                self.painter.status(target, &status, &self.monitor.history);
+            }
+            PULSE_PAGE => {
+                self.sample();
+                self.pulse.advance(self.now());
+                let info = PulseInfo {
+                    history: &self.monitor.history,
+                    frame_cost: self.live.cost,
+                    frames_per_second: 1.0 / self.live.interval.max(0.001),
+                };
+                self.painter.pulse(target, &self.pulse, &info);
+            }
+            _ => {
+                let table = self.processes.collect(now);
+                self.painter.processes(target, &table);
+            }
         }
     }
 
     fn render_gauges(&mut self, page: usize, target: &mut Canvas) {
         let now = self.now();
-        if page == 0 {
-            let cpu = self.monitor.cpu(now);
-            self.painter.cpu(target, Monitor::cpus(), cpu);
-        } else {
-            let cores = self.processes.cores(now);
-            self.painter.cores(target, &cores);
+        match page {
+            0 => {
+                let cpu = self.monitor.cpu(now);
+                self.painter.cpu(target, Monitor::cpus(), cpu);
+            }
+            PULSE_PAGE => {
+                self.pulse.advance(now);
+                self.painter.pulse_frame(target, &self.pulse);
+            }
+            _ => {
+                let cores = self.processes.cores(now);
+                self.painter.cores(target, &cores);
+            }
         }
     }
 
@@ -136,8 +200,14 @@ impl Daemon {
     }
 
     fn apply(&mut self, action: Action) -> io::Result<()> {
+        if !matches!(action, Action::Idle | Action::Show { .. }) {
+            self.live.clean = false; // something else gets on the screen
+        }
         if action == Action::Sleep {
             self.buffers = None;
+            self.painter.release();
+            self.pulse.clear();
+            self.sampler = Sampler::default();
         }
         if matches!(action, Action::Idle | Action::Sleep) {
             return Ok(());
@@ -210,38 +280,60 @@ impl Daemon {
                 menu,
                 remaining,
             } => {
+                let start = self.now();
                 match redraw {
                     Redraw::Nothing => {}
                     Redraw::Gauges => self.render_gauges(page, &mut b.frame),
                     Redraw::Page => self.render(page, &mut b.frame),
                 }
-                match menu {
-                    Some(selected) => self.painter.power_menu(&mut b.output, &b.frame, selected),
-                    None => self.painter.countdown(&mut b.output, &b.frame, remaining),
+                let live = page == PULSE_PAGE && menu.is_none();
+                let plain = remaining > self.config.dim_before;
+                if live && plain && redraw == Redraw::Gauges && self.live.clean {
+                    // Thirty times a second: only what moves goes to the screen.
+                    self.screen.show_rects(&b.frame, &live_rects(width));
+                } else {
+                    match menu {
+                        Some(selected) => {
+                            self.painter.power_menu(&mut b.output, &b.frame, selected)
+                        }
+                        None => self.painter.countdown(&mut b.output, &b.frame, remaining),
+                    }
+                    self.screen.show(&b.output);
+                    self.live.clean = live && plain;
                 }
-                self.screen.show(&b.output);
+                if live && redraw == Redraw::Gauges {
+                    let end = self.now();
+                    self.live.frame(start, end);
+                }
             }
         }
         self.buffers = Some(b);
         Ok(())
     }
 
-    /// Save both pages, the dim phase and the power menu as PNG files, without
+    /// Save the pages, the dim phase and the power menu as PNG files, without
     /// lighting the panel.
     fn screenshot(&mut self) -> io::Result<()> {
         let path = Path::new(SCREENSHOT);
         if let Some(directory) = path.parent() {
             std::fs::create_dir_all(directory)?;
         }
+        // Processor figures need two samples, the curves of the live page more.
         if self.processes.needs_warm_up(self.now()) {
-            self.processes.collect(self.now()); // CPU figures need two samples
-            std::thread::sleep(Duration::from_secs(1));
+            self.processes.collect(self.now());
+        }
+        for _ in 0..15 {
+            self.sample();
+            std::thread::sleep(Duration::from_millis(100));
         }
         let Buffers {
             mut frame,
             mut output,
             mut incoming,
         } = Buffers::new(self.screen.width(), self.screen.height())?;
+        self.render(PULSE_PAGE, &mut output);
+        save(&output, variant(path, "-3"))?;
+        self.painter.release();
         self.render(0, &mut frame);
         self.render(1, &mut incoming);
         save(&frame, path.to_path_buf())?;
@@ -282,6 +374,9 @@ pub fn run() -> io::Result<()> {
         painter: Painter::new(fonts, config.clone()),
         monitor: Monitor::new(config.services.clone()),
         processes: Processes::new(),
+        sampler: Sampler::default(),
+        pulse: Pulse::default(),
+        live: Live::default(),
         config,
         screen,
         buffers: None,
@@ -346,6 +441,10 @@ pub fn run() -> io::Result<()> {
                 daemon.screen.dim(ui.dimmed(now));
             }
         }
+        // Read on every page, so that the live one opens with its curves.
+        if ui.screen_on() && !matches!(action, Action::Shutdown(_)) {
+            daemon.sample();
+        }
         daemon.apply(action)?;
     }
 }
@@ -378,6 +477,21 @@ mod tests {
                 .all(|p| !p.user.is_empty() && !p.command.is_empty())
         );
         assert!(table.processes.iter().any(|p| p.rss > 0));
+    }
+
+    #[test]
+    fn samples_the_live_page() {
+        let monitor = Monitor::new(Vec::new());
+        let (mut sampler, mut pulse) = (Sampler::default(), Pulse::default());
+        for i in 0..8 {
+            sampler.sample(f64::from(i) * 0.1, &mut pulse, &monitor);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        pulse.advance(0.8);
+        assert!(!pulse.cores.is_empty());
+        let slow = pulse.slow.unwrap();
+        assert!(slow.tasks > 0);
+        assert_eq!(slow.clock.len(), 8);
     }
 
     #[test]

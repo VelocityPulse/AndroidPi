@@ -203,6 +203,22 @@ pub fn compose_slide(out: &mut [u8], old: &Canvas, new: &Canvas, offset: u32, di
     }
 }
 
+/// Copy only the boxes `rects` of `canvas` into `out`, a buffer of its size.
+pub fn copy_rects(out: &mut [u8], canvas: &Canvas, rects: &[Rect]) {
+    let row = canvas.width() as usize * 4;
+    for rect in rects {
+        let x0 = (rect.x0.max(0.0) as usize * 4).min(row);
+        let x1 = (rect.x1.max(0.0).ceil() as usize * 4).clamp(x0, row);
+        let rows = out
+            .chunks_exact_mut(row)
+            .zip(canvas.pixels().chunks_exact(row));
+        let (y0, y1) = (rect.y0.max(0.0) as usize, rect.y1.max(0.0).ceil() as usize);
+        for (out, pixels) in rows.take(y1).skip(y0) {
+            out[x0..x1].copy_from_slice(&pixels[x0..x1]);
+        }
+    }
+}
+
 fn rounded_path(rect: Rect, radius: f32) -> Option<SkPath> {
     let Rect { x0, y0, x1, y1 } = rect;
     let r = radius.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
@@ -238,6 +254,10 @@ impl Canvas {
 
     pub fn pixels(&self) -> &[u8] {
         self.pixmap.data()
+    }
+
+    pub(crate) fn pixels_mut(&mut self) -> &mut [u8] {
+        self.pixmap.data_mut()
     }
 
     pub fn png(&self) -> io::Result<Vec<u8>> {

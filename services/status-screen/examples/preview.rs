@@ -5,11 +5,13 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use status_screen::canvas::{Canvas, Fonts};
+use status_screen::canvas::{Canvas, Fonts, copy_rects};
 use status_screen::config::Config;
 use status_screen::data::*;
 use status_screen::history::{self, History};
 use status_screen::painter::Painter;
+use status_screen::pulse::{CoreReading, Fast, Pulse, Slow};
+use status_screen::pulse_page::{PulseInfo, live_rects};
 use status_screen::text;
 
 const WIDTH: u32 = 720;
@@ -107,6 +109,53 @@ fn processes() -> ProcessTable {
     }
 }
 
+/// A live page after 30 s of made-up activity.
+fn busy_pulse(status: &Status) -> Pulse {
+    let mut pulse = Pulse::default();
+    for i in 0..=300 {
+        let t = f64::from(i) * 0.1;
+        let wave = |k: f64| 0.5 + 0.5 * (t * k).sin();
+        let cores = [0.72, 0.35, 0.18, 0.55, 0.09, 0.27, 0.93, 0.64]
+            .into_iter()
+            .enumerate()
+            .map(|(number, level)| CoreReading {
+                number,
+                usage: level * (0.75 + 0.25 * wave(0.4 + number as f64 * 0.17)),
+                freq: if number < 6 { 1352 } else { 1976 },
+                max_freq: if number < 6 { 1690 } else { 2184 },
+            })
+            .collect();
+        let burst = if (110..190).contains(&i) {
+            2_400_000.0
+        } else {
+            9_000.0
+        };
+        pulse.push(
+            t,
+            Fast {
+                cores,
+                cpu: 0.12 + 0.55 * wave(0.45) * wave(1.7),
+                rx: burst * (0.4 + 0.6 * wave(2.1)),
+                tx: 30_000.0 * wave(0.9) * wave(3.1),
+            },
+        );
+        pulse.advance(t);
+    }
+    pulse.slow = Some(Slow {
+        clock: status.clock.clone(),
+        uptime: status.uptime.clone(),
+        battery: status.battery.clone(),
+        temps: status.system.temps.clone(),
+        interrupts: 1840.0,
+        switches: 3260.0,
+        read: 0.0,
+        written: 41_000.0,
+        running: 2,
+        tasks: 183,
+    });
+    pulse
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).map(PathBuf::from);
     let (Some(fonts), Some(out)) = (arguments.next(), arguments.next()) else {
@@ -119,6 +168,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         let t = f64::from(i);
         history::push(&mut history.battery, 50.0 + 5.0 * (t / 40.0).sin());
         history::push(&mut history.cpu, 12.0 + 10.0 * (t / 7.0).sin().abs());
+        history::push(
+            &mut history.cpu_temp,
+            34.0 + 22.0 * (t / 55.0).sin().powi(2),
+        );
     }
 
     let mut painter = Painter::new(Fonts::load(&fonts)?, Config::default());
@@ -143,6 +196,41 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut partial = second.clone();
     painter.cores(&mut partial, &table.cores);
     assert!(partial.pixels() == second.pixels(), "core gauges moved");
+
+    let pulse = busy_pulse(&status);
+    let info = PulseInfo {
+        history: &history,
+        frame_cost: 0.0082,
+        frames_per_second: 29.0,
+    };
+    let mut live = canvas()?;
+    painter.pulse(&mut live, &pulse, &info);
+    {
+        let mut moving = busy_pulse(&status);
+        let mut frame = live.clone();
+        let mut screen = vec![0; frame.pixels().len()];
+        let start = std::time::Instant::now();
+        for i in 0..200 {
+            moving.advance(30.0 + f64::from(i) / 30.0);
+            painter.pulse_frame(&mut frame, &moving);
+            copy_rects(&mut screen, &frame, &live_rects(WIDTH));
+        }
+        std::hint::black_box(&screen);
+        println!("live page: {:?} per frame", start.elapsed() / 200);
+    }
+    let start = std::time::Instant::now();
+    let mut partial = live.clone();
+    painter.pulse_frame(&mut partial, &pulse);
+    println!("live page: one frame in {:?}", start.elapsed());
+    assert!(partial.pixels() == live.pixels(), "a frame left traces");
+    // Nothing outside the live boxes may change from one frame to the next.
+    let mut moved = Pulse::default();
+    moved.slow = pulse.slow.clone();
+    painter.pulse_frame(&mut partial, &moved);
+    let mut expected = live.pixels().to_vec();
+    copy_rects(&mut expected, &partial, &live_rects(WIDTH));
+    assert!(expected == partial.pixels(), "drawn outside the live boxes");
+    std::fs::write(out.join("screenshot-3.png"), live.png()?)?;
 
     painter.countdown(&mut output, &main, 7.0);
     std::fs::write(out.join("screenshot-dim.png"), output.png()?)?;

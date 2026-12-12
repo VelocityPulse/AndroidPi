@@ -15,7 +15,7 @@ use status_screen::{format, text};
 use super::sys;
 
 const BATTERY: &str = "/sys/class/power_supply/battery";
-const WIFI: &str = "wlan0";
+pub const WIFI: &str = "wlan0";
 const HISTORY_FILE: &str = "/var/lib/status-screen/history.json";
 /// Seconds between two calls to nmcli, the only external command: it costs far
 /// more than all the file reads together.
@@ -147,6 +147,13 @@ impl Monitor {
         Some(sys::read_int(path) as f64 / 1000.0)
     }
 
+    pub fn temperatures(&self) -> Vec<(&'static str, Option<f64>)> {
+        SENSORS
+            .iter()
+            .map(|&(label, zone)| (label, self.thermal(zone)))
+            .collect()
+    }
+
     /// CPU busy percentage over the last half second (load average is useless
     /// on this kernel: idle kernel threads in D state push it above 20).
     pub fn cpu(&mut self, now: f64) -> f64 {
@@ -230,7 +237,7 @@ impl Monitor {
         }
     }
 
-    fn battery(&self) -> Battery {
+    pub fn battery(&self) -> Battery {
         let attribute = |name: &str| format!("{BATTERY}/{name}");
         let state = if sys::read(&attribute("batt_slate_mode")) == "1" {
             ChargeState::Paused
@@ -281,10 +288,7 @@ impl Monitor {
         System {
             cpu: self.cpu(now),
             cpus: Self::cpus(),
-            temps: SENSORS
-                .iter()
-                .map(|&(label, zone)| (label, self.thermal(zone)))
-                .collect(),
+            temps: self.temperatures(),
             mem_used: total.saturating_sub(available),
             mem_total: total,
             disks: self.disks(),

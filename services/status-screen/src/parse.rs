@@ -113,6 +113,27 @@ pub fn wireless_quality(wireless: &str, interface: &str) -> Option<f64> {
     })
 }
 
+/// First number of the /proc/stat line starting with `key`.
+pub fn stat_counter(stat: &str, key: &str) -> Option<u64> {
+    stat.lines().find_map(|line| {
+        let mut fields = line.split_whitespace();
+        (fields.next() == Some(key)).then(|| fields.next()?.parse().ok())?
+    })
+}
+
+/// Bytes read from and written to `device` since boot, from /proc/diskstats.
+pub fn disk_bytes(diskstats: &str, device: &str) -> Option<(u64, u64)> {
+    diskstats.lines().find_map(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.get(2) != Some(&device) {
+            return None;
+        }
+        // Sectors of /proc/diskstats are always 512 bytes.
+        let bytes = |i: usize| Some(fields.get(i)?.parse::<u64>().ok()? * 512);
+        Some((bytes(5)?, bytes(9)?))
+    })
+}
+
 /// (path, name) of the event devices whose name is in `names`, from
 /// /proc/bus/input/devices.
 pub fn input_devices(devices: &str, names: &[&str]) -> Vec<(String, String)> {
@@ -199,6 +220,15 @@ mod tests {
             input_devices(text, &["gpio_keys"]),
             [("/dev/input/event0".to_string(), "gpio_keys".to_string())]
         );
+    }
+
+    #[test]
+    fn counters_and_flash() {
+        assert_eq!(stat_counter(STAT, "intr"), Some(12345));
+        assert_eq!(stat_counter(STAT, "ctxt"), None);
+        let text = " 179 0 mmcblk0 10 0 8 7 3 0 16 9 0 1 2\n";
+        assert_eq!(disk_bytes(text, "mmcblk0"), Some((4096, 8192)));
+        assert_eq!(disk_bytes(text, "mmcblk0p1"), None);
     }
 
     #[test]

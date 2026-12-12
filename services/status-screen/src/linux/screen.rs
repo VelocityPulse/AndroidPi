@@ -5,7 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 
-use status_screen::canvas::{Canvas, compose_slide};
+use status_screen::canvas::{Canvas, Rect, compose_slide, copy_rects};
 use status_screen::config::Config;
 
 use super::sys;
@@ -103,6 +103,12 @@ impl Screen {
         let pixels = canvas.pixels();
         let length = pixels.len().min(self.length);
         self.memory()[..length].copy_from_slice(&pixels[..length]);
+        self.pan();
+    }
+
+    /// Refresh only some boxes, for an animation.
+    pub fn show_rects(&mut self, canvas: &Canvas, rects: &[Rect]) {
+        copy_rects(self.memory(), canvas, rects);
         self.pan();
     }
 

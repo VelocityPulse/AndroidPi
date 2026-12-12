@@ -7,15 +7,18 @@ use crate::config::Config;
 use crate::data::{ChargeState, Core, ProcessTable, Status};
 use crate::format::human_bytes;
 use crate::history::{self, History};
+use crate::raster::Reactor;
 use crate::text;
 use crate::theme::*;
 use crate::ui::{Choice, PAGES, menu_boxes, power_icon_box};
 
 /// Height of the strip left empty at the top: the rounded corners and the notch
 /// of the panel hide what is drawn there.
-const TOP: f32 = 56.0;
+pub(crate) const TOP: f32 = 56.0;
 /// Top of the first card of the process page.
 const CORES_TOP: f32 = TOP + 140.0;
+/// Index of the live page.
+pub const PULSE_PAGE: usize = 2;
 // Status page: the header, then the cards, a bit closer together than elsewhere.
 const BATTERY_TOP: f32 = TOP + 214.0;
 const BATTERY_HEIGHT: f32 = 296.0;
@@ -24,7 +27,9 @@ const STATUS_GAP: f32 = 10.0;
 const SYSTEM_TOP: f32 = BATTERY_TOP + BATTERY_HEIGHT + NETWORK_HEIGHT + 2.0 * STATUS_GAP;
 
 pub struct Painter {
-    fonts: Fonts,
+    pub(crate) fonts: Fonts,
+    /// Pixel map of the live page, built when first drawn.
+    pub(crate) reactor: Option<Reactor>,
     config: Config,
 }
 
@@ -56,14 +61,26 @@ fn fraction(used: u64, total: u64) -> f64 {
 
 impl Painter {
     pub fn new(fonts: Fonts, config: Config) -> Self {
-        Self { fonts, config }
+        Self {
+            fonts,
+            reactor: None,
+            config,
+        }
     }
 
-    fn text(&mut self, c: &mut Canvas, x: f32, y: f32, text: &str, style: Style, colour: Rgb) {
+    pub(crate) fn text(
+        &mut self,
+        c: &mut Canvas,
+        x: f32,
+        y: f32,
+        text: &str,
+        style: Style,
+        colour: Rgb,
+    ) {
         c.text(&mut self.fonts, x, y, text, style, colour, Anchor::LeftTop);
     }
 
-    fn text_right(
+    pub(crate) fn text_right(
         &mut self,
         c: &mut Canvas,
         x: f32,
@@ -75,7 +92,7 @@ impl Painter {
         c.text(&mut self.fonts, x, y, text, style, colour, Anchor::RightTop);
     }
 
-    fn text_center(
+    pub(crate) fn text_center(
         &mut self,
         c: &mut Canvas,
         x: f32,
@@ -365,7 +382,7 @@ impl Painter {
         c.polyline(&[(cx, cy - r - 2.0), (cx, cy)], colour, width);
     }
 
-    fn footer(&mut self, c: &mut Canvas, message: &str, page: usize) {
+    pub(crate) fn footer(&mut self, c: &mut Canvas, message: &str, page: usize) {
         let (width, height) = (c.width() as f32, c.height() as f32);
         let icon = power_icon_box(width, height);
         c.ellipse(icon, CARD);

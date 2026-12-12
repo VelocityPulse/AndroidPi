@@ -3,17 +3,20 @@
 
 use crate::canvas::Rect;
 use crate::gesture::{ABS_MT_TRACKING_ID, EV_ABS, EV_KEY, Gesture};
+use crate::painter::PULSE_PAGE;
 use crate::theme::MARGIN;
 
 pub const KEY_VOLUMEDOWN: u16 = 114;
 pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
 
-pub const PAGES: usize = 2;
+pub const PAGES: usize = 3;
 /// Seconds between two redraws of a page.
 const REFRESH: f64 = 1.0;
 /// Seconds between two redraws of its processor gauges alone.
 const GAUGE_REFRESH: f64 = 0.1;
+/// Seconds between two frames of the live page.
+const FRAME: f64 = 1.0 / 30.0;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
 /// The power menu closes itself after this idle time.
@@ -122,7 +125,7 @@ pub struct Ui {
     last_render: f64,
     last_gauges: f64,
     /// The page is following the finger.
-    dragging: bool,
+    dragging: Option<usize>,
     /// The current touch woke the screen up, so it does nothing else.
     ignore_touch: bool,
     /// Time the power button went down, while held.
@@ -149,7 +152,7 @@ impl Ui {
             deadline: 0.0,
             last_render: 0.0,
             last_gauges: 0.0,
-            dragging: false,
+            dragging: None,
             ignore_touch: false,
             power_down_at: None,
             long_fired: false,
@@ -218,7 +221,20 @@ impl Ui {
 
     /// Whether processor gauges are visible and moving.
     fn live_gauges(&self) -> bool {
-        self.screen_on && self.has_frame && self.menu.is_none() && !self.dragging
+        self.screen_on && self.has_frame && self.menu.is_none() && self.dragging.is_none()
+    }
+
+    fn gauge_refresh(&self) -> f64 {
+        if self.page == PULSE_PAGE {
+            FRAME
+        } else {
+            GAUGE_REFRESH
+        }
+    }
+
+    /// The page before (`-1`) or after (`1`) the current one.
+    fn neighbour(&self, step: i8) -> usize {
+        (self.page as isize + isize::from(step)).rem_euclid(PAGES as isize) as usize
     }
 
     /// How long the caller may wait for input, in seconds.
@@ -244,15 +260,15 @@ impl Ui {
         if self.live_gauges() {
             // Counted from the last redraw, so that drawing does not slow it down.
             timeout = timeout
-                .min(self.last_gauges + GAUGE_REFRESH - now)
-                .max(0.005);
+                .min(self.last_gauges + self.gauge_refresh() - now)
+                .max(0.002);
         }
         timeout
     }
 
     fn open_menu(&mut self, now: f64) {
         self.menu = Some(CANCEL);
-        self.dragging = false;
+        self.dragging = None;
         self.menu_since = now;
     }
 
@@ -261,7 +277,7 @@ impl Ui {
         self.page = 0;
         self.has_frame = false;
         self.menu = None;
-        self.dragging = false;
+        self.dragging = None;
         Action::Sleep
     }
 
@@ -339,12 +355,13 @@ impl Ui {
             return Action::Idle;
         }
         let remaining = self.deadline - now;
-        // With two pages, the other one comes from whichever side.
-        let other = (self.page + 1) % PAGES;
+        // A finger moving left brings the next page in, right the previous one.
+        let side = |dx: f32| if dx < 0.0 { 1 } else { -1 };
         if let Some((dx, commit)) = events.drop
             && self.has_frame
         {
-            let prepare = !std::mem::take(&mut self.dragging);
+            let other = self.neighbour(side(dx));
+            let prepare = self.dragging.take() != Some(other);
             if commit {
                 self.page = other;
                 // The new page is rendered by the slide itself.
@@ -361,22 +378,24 @@ impl Ui {
         if let Some(dx) = events.drag
             && self.has_frame
         {
-            let prepare = !std::mem::replace(&mut self.dragging, true);
+            let other = self.neighbour(side(dx));
+            let prepare = self.dragging.replace(other) != Some(other);
             return Action::Drag {
                 page: other,
                 dx,
                 prepare,
             };
         }
-        if self.dragging {
+        if self.dragging.is_some() {
             return Action::Idle; // a finger holding still keeps what is shown
         }
         if events.turn != 0 && self.has_frame {
-            self.page = other;
+            self.page = self.neighbour(events.turn);
             (self.last_render, self.last_gauges) = (now, now);
             return Action::Turn {
                 page: self.page,
-                direction: events.turn,
+                // The next page comes from the right, as with a finger.
+                direction: -events.turn,
                 remaining,
             };
         }
@@ -386,7 +405,7 @@ impl Ui {
             self.has_frame = true;
             (self.last_render, self.last_gauges) = (now, now);
             Redraw::Page
-        } else if self.live_gauges() && now - self.last_gauges >= GAUGE_REFRESH - 0.005 {
+        } else if self.live_gauges() && now - self.last_gauges >= self.gauge_refresh() - 0.004 {
             self.last_gauges = now;
             Redraw::Gauges
         } else {
@@ -486,22 +505,45 @@ mod tests {
     #[test]
     fn volume_keys_turn_pages() {
         let mut ui = awake();
-        assert!(matches!(
-            press(&mut ui, KEY_VOLUMEDOWN, 101.0),
-            Action::Turn {
-                page: 1,
-                direction: 1,
-                ..
-            }
-        ));
-        assert!(matches!(
-            press(&mut ui, KEY_VOLUMEUP, 102.0),
-            Action::Turn {
-                page: 0,
-                direction: -1,
-                ..
-            }
-        ));
+        // (key, page reached, side the new page comes from)
+        let turns = [
+            (KEY_VOLUMEDOWN, 1, -1),
+            (KEY_VOLUMEDOWN, 2, -1),
+            (KEY_VOLUMEDOWN, 0, -1),
+            (KEY_VOLUMEUP, 2, 1),
+        ];
+        for (i, (key, expected, side)) in turns.into_iter().enumerate() {
+            let action = press(&mut ui, key, 101.0 + i as f64);
+            assert!(
+                matches!(action, Action::Turn { page, direction, .. }
+                    if page == expected && direction == side),
+                "{action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_live_page_runs_at_thirty_frames() {
+        let mut ui = awake();
+        press(&mut ui, KEY_VOLUMEUP, 101.0);
+        assert_eq!(redraw_at(&mut ui, 103.0), Redraw::Page);
+        assert!((ui.timeout(103.0, 60.0) - FRAME).abs() < 1e-9);
+        let frames = (1..=28)
+            .filter(|&i| redraw_at(&mut ui, 103.0 + f64::from(i) * 0.0334) == Redraw::Gauges)
+            .count();
+        assert_eq!(frames, 28);
+    }
+
+    #[test]
+    fn a_finger_changing_side_shows_the_other_neighbour() {
+        let mut ui = awake();
+        let drag = |page, dx, prepare| Action::Drag { page, dx, prepare };
+        let left = finger(&mut ui, Gesture::Drag(-60.0), 101.0);
+        assert_eq!(left, drag(1, -60.0, true));
+        let right = finger(&mut ui, Gesture::Drag(60.0), 101.1);
+        assert_eq!(right, drag(2, 60.0, true));
+        let further = finger(&mut ui, Gesture::Drag(90.0), 101.2);
+        assert_eq!(further, drag(2, 90.0, false));
     }
 
     fn finger(ui: &mut Ui, gesture: Gesture, now: f64) -> Action {
@@ -545,13 +587,13 @@ mod tests {
         assert!(matches!(
             finger(&mut ui, flick, 105.0),
             Action::Settle {
-                page: 1,
+                page: 2,
                 commit: true,
                 prepare: true,
                 ..
             }
         ));
-        assert!(matches!(ui.step(106.1), Action::Show { page: 1, .. }));
+        assert!(matches!(ui.step(106.1), Action::Show { page: 2, .. }));
     }
 
     #[test]

@@ -19,7 +19,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            screen_timeout: 30.0,
+            screen_timeout: 60.0,
             dim_before: 10.0,
             brightness: "120".into(),
             dim_brightness: "25".into(),

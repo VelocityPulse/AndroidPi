@@ -92,3 +92,38 @@ pub fn sleep_soon(seconds: u64) -> String {
 pub fn tasks(total: usize, running: usize) -> String {
     format!("{total} processes · {running} running")
 }
+
+pub const PULSE: &str = "Pulse";
+pub const LOAD: &str = "LOAD";
+pub const CPU_GRAPH: &str = "PROCESSOR · LAST 30 S";
+pub const NET_GRAPH: &str = "NETWORK · 30 S";
+pub const BATTERY_TILE: &str = "BATTERY";
+pub const INTERRUPTS: &str = "IRQ / s";
+pub const SWITCHES: &str = "SWITCH / s";
+pub const FLASH: &str = "FLASH / s";
+pub const RUNNING: &str = "RUNNING";
+pub const HEAT_STRIP: &str = "PROCESSOR HEAT · LAST 6 H";
+
+pub fn peak(value: &str) -> String {
+    format!("peak {value}")
+}
+
+pub fn slow_cores(count: usize) -> String {
+    format!("{count} slow")
+}
+
+pub fn fast_cores(count: usize) -> String {
+    format!("+ {count} fast")
+}
+
+pub fn from_battery(watts: f64) -> String {
+    format!("{watts:.2} W out")
+}
+
+pub fn into_battery(watts: f64) -> String {
+    format!("{watts:.2} W in")
+}
+
+pub fn frame_cost(frames: f64, milliseconds: f64) -> String {
+    format!("{frames:.0} frames/s · {milliseconds:.1} ms each")
+}

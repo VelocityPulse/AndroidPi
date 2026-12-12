@@ -23,3 +23,14 @@ pub const GAP: f32 = 16.0;
 pub const ROW: f32 = 58.0;
 pub const CARD_PAD: f32 = 24.0;
 pub const RADIUS: f32 = 22.0;
+
+// Live page. The fast cores are warm, the little ones cold.
+pub const LITTLE_LOW: Rgb = Rgb(14, 116, 144);
+pub const LITTLE_HIGH: Rgb = Rgb(103, 232, 249);
+pub const BIG_LOW: Rgb = Rgb(190, 24, 93);
+pub const BIG_HIGH: Rgb = Rgb(251, 146, 60);
+pub const TRACK_LOW: Rgb = Rgb(30, 37, 52);
+pub const DISC_INNER: Rgb = Rgb(14, 18, 28);
+pub const DISC_OUTER: Rgb = Rgb(30, 48, 78);
+pub const NET_DOWN: Rgb = Rgb(103, 232, 249);
+pub const NET_UP: Rgb = Rgb(232, 121, 249);
