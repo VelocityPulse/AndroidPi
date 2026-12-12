@@ -161,38 +161,57 @@ const TABLE_ROWS: usize = 24;
 /// A row of the process table on its way to its place.
 #[derive(Clone, Copy, Debug)]
 pub struct Row {
-    /// Rank in the last reading, its place in `Table::data`.
+    /// Rank at the last ranking, its place in `Table::data`.
     pub index: usize,
     pub pid: u32,
     /// Where it is drawn, in rows from the top.
     pub place: f64,
-    /// Part of one core shown by its bar.
+    /// Latest reading, percent of one core.
+    pub cpu: f64,
+    /// Part of one core shown by its bar, easing towards `cpu`.
     pub share: f64,
+    /// Its bar or figure changed at the last `advance`.
+    pub changed: bool,
+    /// (bar width, figure) as last seen, to tell whether that happened.
+    seen: (i64, i64),
+}
+
+impl Row {
+    fn looks(&self) -> (i64, i64) {
+        // About the width of the screen in pixels, and tenths of a percent.
+        (
+            (self.share * 656.0).round() as i64,
+            (self.cpu * 10.0).round() as i64,
+        )
+    }
 }
 
 pub struct Table {
     pub data: ProcessTable,
     pub rows: Vec<Row>,
+    /// Ranked again since the last `advance`.
+    ranked: bool,
 }
 
 impl Table {
-    /// Move the rows towards their rank. Returns whether any of them moved.
+    /// Move rows and bars on. Returns whether any row changed place.
     fn advance(&mut self, dt: f64) -> bool {
         let ease = 1.0 - (-dt / EASE).exp();
-        let mut moved = false;
-        let mut approach = |value: &mut f64, target: f64, close: f64| {
-            if *value != target {
-                *value += (target - *value) * ease;
-                if (*value - target).abs() < close {
-                    *value = target;
-                }
-                moved = true;
+        let approach = |value: &mut f64, target: f64, close: f64| {
+            *value += (target - *value) * ease;
+            if (*value - target).abs() < close {
+                *value = target;
             }
         };
+        let mut moved = std::mem::take(&mut self.ranked);
         for row in &mut self.rows {
-            let cpu = self.data.processes[row.index].cpu / 100.0;
+            let place = row.place;
             approach(&mut row.place, row.index as f64, 0.02);
-            approach(&mut row.share, cpu.clamp(0.0, 1.0), 0.003);
+            approach(&mut row.share, (row.cpu / 100.0).clamp(0.0, 1.0), 0.003);
+            moved |= row.place != place;
+            let looks = row.looks();
+            row.changed = looks != row.seen;
+            row.seen = looks;
         }
         moved
     }
@@ -211,10 +230,10 @@ pub struct Pulse {
     /// Turns of the scanner ring, its speed follows the load.
     pub sweep: f64,
     pub table: Option<Table>,
-    /// The rows of the table changed at the last `advance`.
+    /// Rows changed place at the last `advance`.
     pub table_moved: bool,
-    /// Seconds between two frames, averaged.
-    interval: f64,
+    /// Frames really shown per second, set by whoever draws them.
+    pub fps: f64,
     /// Seconds of animation, for the waves.
     pub time: f64,
     last: Option<f64>,
@@ -269,8 +288,8 @@ impl Pulse {
         })
     }
 
-    /// A new reading of the processes: rows known before keep their place and
-    /// move from there.
+    /// A new ranking of the processes: rows known before keep their place and
+    /// their latest reading, and move from there.
     pub fn set_table(&mut self, data: ProcessTable) {
         let before = self.table.take().map(|t| t.rows).unwrap_or_default();
         let rows = data
@@ -280,23 +299,37 @@ impl Pulse {
             .enumerate()
             .map(|(index, p)| {
                 let old = before.iter().find(|r| r.pid == p.pid);
+                let cpu = old.map_or(p.cpu, |r| r.cpu);
                 Row {
                     index,
                     pid: p.pid,
                     place: old.map_or(index as f64, |r| r.place),
-                    share: old.map_or((p.cpu / 100.0).clamp(0.0, 1.0), |r| r.share),
+                    cpu,
+                    share: old.map_or((cpu / 100.0).clamp(0.0, 1.0), |r| r.share),
+                    changed: true,
+                    seen: (-1, -1),
                 }
             })
             .collect();
-        self.table = Some(Table { data, rows });
+        self.table = Some(Table {
+            data,
+            rows,
+            ranked: true,
+        });
     }
 
-    /// Frames drawn per second, 0 before the second one.
-    pub fn fps(&self) -> f64 {
-        if self.interval > 0.0 {
-            1.0 / self.interval
-        } else {
-            0.0
+    /// Processes whose row is to be kept up to date.
+    pub fn row_pids(&self) -> Vec<u32> {
+        let rows = self.table.iter().flat_map(|t| &t.rows);
+        rows.map(|r| r.pid).collect()
+    }
+
+    /// Fresh readings, percent of one core, for some of the rows.
+    pub fn set_row_cpu(&mut self, readings: &[(u32, f64)]) {
+        for row in self.table.iter_mut().flat_map(|t| &mut t.rows) {
+            if let Some(&(_, cpu)) = readings.iter().find(|(pid, _)| *pid == row.pid) {
+                row.cpu = cpu;
+            }
         }
     }
 
@@ -317,14 +350,6 @@ impl Pulse {
         }
         self.cpu.advance(dt);
         self.table_moved = self.table.as_mut().is_some_and(|t| t.advance(dt));
-        // Pauses are not frames.
-        if dt > 0.001 && dt < 0.5 {
-            self.interval = if self.interval > 0.0 {
-                self.interval * 0.93 + dt * 0.07
-            } else {
-                dt
-            };
-        }
         let dt = dt.min(0.1);
         self.sweep = (self.sweep + dt * (0.12 + 0.9 * self.cpu.shown)).fract();
         self.time += dt;
@@ -336,6 +361,7 @@ impl Pulse {
             cpu_series: std::mem::take(&mut self.cpu_series),
             rx_series: std::mem::take(&mut self.rx_series),
             tx_series: std::mem::take(&mut self.tx_series),
+            fps: self.fps,
             ..Self::default()
         };
     }
@@ -416,8 +442,16 @@ mod tests {
         }
         let rows = &pulse.table.as_ref().unwrap().rows;
         assert!(!pulse.table_moved);
-        assert_eq!((rows[0].place, rows[0].share), (0.0, 0.9));
-        assert!((pulse.fps() - 30.3).abs() < 1.0);
+        // A row ranked again keeps its latest reading.
+        assert_eq!((rows[0].place, rows[0].share), (0.0, 0.1));
+        // A fresh reading moves the bar, not the row.
+        pulse.set_row_cpu(&[(1, 80.0), (99, 1.0)]);
+        pulse.advance(1.32);
+        assert!(!pulse.table_moved);
+        let rows = &pulse.table.as_ref().unwrap().rows;
+        assert!(rows[1].changed && !rows[0].changed);
+        assert!(rows[1].share > 0.5 && rows[1].share < 0.8);
+        assert_eq!(pulse.row_pids(), [2, 1]);
     }
 
     #[test]

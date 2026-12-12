@@ -107,16 +107,21 @@ impl Painter {
     }
 
     /// The busiest processes, each with a bar as long as its share of a core.
-    /// Returns the box that was repainted.
-    fn table_rows(&mut self, c: &mut Canvas, table: &Table) -> Rect {
+    /// Repaints the whole table when `all`, else only the rows that changed;
+    /// returns the boxes repainted.
+    fn table_rows(&mut self, c: &mut Canvas, table: &Table, all: bool) -> Vec<Rect> {
         let (width, height) = (c.width() as f32, c.height() as f32);
         let card = table_card(height);
         let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
         let first = card.0 + PAD - 2.0 + 36.0;
-        let area = Rect::new(x0 - 12.0, first - 5.0, x1 + 12.0, card.1 - 8.0);
-        c.rect(area, CARD);
+        let mut rows: Vec<&Row> = table.rows.iter().filter(|r| all || r.changed).collect();
+        let mut drawn = Vec::new();
+        if all {
+            let area = Rect::new(x0 - 12.0, first - 5.0, x1 + 12.0, card.1 - 8.0);
+            c.rect(area, CARD);
+            drawn.push(area);
+        }
         // Rows on their way up pass over the ones going down.
-        let mut rows: Vec<&Row> = table.rows.iter().collect();
         rows.sort_by(|a, b| {
             let rise = |r: &Row| r.place - r.index as f64;
             rise(a).total_cmp(&rise(b))
@@ -126,47 +131,49 @@ impl Painter {
             if ry + ROW > card.1 - 8.0 {
                 continue;
             }
-            let process = &table.data.processes[row.index];
             let stripe = Rect::new(x0 - 10.0, ry - 4.0, x1 + 10.0, ry + ROW - 6.0);
-            let base = if row.index.is_multiple_of(2) {
-                ROW_STRIPE
-            } else {
-                CARD
-            };
-            c.rect(stripe, CARD);
-            c.rounded_rect(stripe, 8.0, base);
-            let share = row.share as f32;
-            if share >= 0.005 {
-                let colour = load_colour(row.share);
-                let end = stripe.x0 + (stripe.x1 - stripe.x0) * share.max(0.02);
-                let bar = Rect::new(stripe.x0, stripe.y0, end, stripe.y1);
-                c.rounded_rect(bar, 8.0, raster::mix(base, colour, 55));
-                c.rect(Rect::new(end - 3.0, stripe.y0, end, stripe.y1), colour);
+            self.table_row(c, table, row, stripe);
+            if !all {
+                drawn.push(stripe);
             }
-            let ink = if process.kernel { DIM } else { FG };
-            self.text(c, x0, ry, &process.pid.to_string(), Style::Mono, DIM);
-            let user: String = process.user.chars().take(8).collect();
-            let user_colour = if process.user == "root" { DIM } else { ACCENT };
-            self.text(c, x0 + 84.0, ry, &user, Style::Mono, user_colour);
-            let cpu_colour = if process.cpu >= 1.0 {
-                load_colour(process.cpu / 100.0)
-            } else {
-                DIM
-            };
-            self.text_right(
-                c,
-                x0 + 250.0,
-                ry,
-                &format!("{:.1}", process.cpu),
-                Style::MonoBold,
-                cpu_colour,
-            );
-            let memory = human_bytes(process.rss as f64).replace(' ', "");
-            self.text_right(c, x0 + 350.0, ry, &memory, Style::Mono, ink);
-            let command = self.fit(&process.command, Style::Mono, x1 - (x0 + 372.0));
-            self.text(c, x0 + 372.0, ry, &command, Style::Mono, ink);
         }
-        area
+        drawn
+    }
+
+    fn table_row(&mut self, c: &mut Canvas, table: &Table, row: &Row, stripe: Rect) {
+        let (x0, x1, ry) = (stripe.x0 + 10.0, stripe.x1 - 10.0, stripe.y0 + 4.0);
+        let process = &table.data.processes[row.index];
+        let base = if row.index.is_multiple_of(2) {
+            ROW_STRIPE
+        } else {
+            CARD
+        };
+        c.rect(stripe, CARD);
+        c.rounded_rect(stripe, 8.0, base);
+        let share = row.share as f32;
+        if share >= 0.005 {
+            let colour = load_colour(row.share);
+            let end = stripe.x0 + (stripe.x1 - stripe.x0) * share.max(0.02);
+            let bar = Rect::new(stripe.x0, stripe.y0, end, stripe.y1);
+            c.rounded_rect(bar, 8.0, raster::mix(base, colour, 55));
+            c.rect(Rect::new(end - 3.0, stripe.y0, end, stripe.y1), colour);
+        }
+        let ink = if process.kernel { DIM } else { FG };
+        self.text(c, x0, ry, &process.pid.to_string(), Style::Mono, DIM);
+        let user: String = process.user.chars().take(8).collect();
+        let user_colour = if process.user == "root" { DIM } else { ACCENT };
+        self.text(c, x0 + 84.0, ry, &user, Style::Mono, user_colour);
+        let cpu_colour = if row.cpu >= 1.0 {
+            load_colour(row.cpu / 100.0)
+        } else {
+            DIM
+        };
+        let cpu = format!("{:.1}", row.cpu);
+        self.text_right(c, x0 + 250.0, ry, &cpu, Style::MonoBold, cpu_colour);
+        let memory = human_bytes(process.rss as f64).replace(' ', "");
+        self.text_right(c, x0 + 350.0, ry, &memory, Style::Mono, ink);
+        let command = self.fit(&process.command, Style::Mono, x1 - (x0 + 372.0));
+        self.text(c, x0 + 372.0, ry, &command, Style::Mono, ink);
     }
 
     /// Frames per second, large, at the top right.
@@ -174,9 +181,9 @@ impl Painter {
         let right = c.width() as f32 - MARGIN - 8.0;
         let area = Rect::new(right - 260.0, TOP + 18.0, right, TOP + 116.0);
         c.rect(area, BG);
-        let colour = if fps >= 27.0 {
+        let colour = if fps >= 24.0 {
             OK
-        } else if fps >= 20.0 {
+        } else if fps >= 15.0 {
             WARN
         } else {
             BAD
@@ -199,7 +206,7 @@ impl Painter {
         part: Part,
     ) -> Vec<Rect> {
         let width = c.width() as f32;
-        let mut drawn = vec![self.frame_rate(c, pulse.fps())];
+        let mut drawn = vec![self.frame_rate(c, pulse.fps)];
         let area = Rect::new(
             MARGIN + PAD - 4.0,
             COLUMNS.0 - 30.0,
@@ -223,10 +230,9 @@ impl Painter {
             self.text_center(c, middle, COLUMNS.0 - 18.0, &percent, Style::Small, FG);
         }
         drawn.push(area);
-        if let Some(table) = &pulse.table
-            && (part == Part::All || pulse.table_moved)
-        {
-            drawn.push(self.table_rows(c, table));
+        if let Some(table) = &pulse.table {
+            let all = part == Part::All || pulse.table_moved;
+            drawn.extend(self.table_rows(c, table, all));
         }
         drawn
     }

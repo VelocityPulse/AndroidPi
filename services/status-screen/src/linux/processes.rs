@@ -1,6 +1,6 @@
 //! htop-like data: per-core usage, memory and swap, top processes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use status_screen::data::{Process, ProcessTable};
 use status_screen::parse;
@@ -9,6 +9,9 @@ use super::sys;
 
 /// More rows than any phone screen can show.
 const ROWS: usize = 64;
+/// Seconds between two readings of the rows shown, and seconds behind each.
+const LIVE_STEP: f64 = 0.1;
+const LIVE_WINDOW: f64 = 0.8;
 
 struct Sample {
     pid: u32,
@@ -22,6 +25,9 @@ pub struct Processes {
     last_ticks: HashMap<u32, u64>,
     last_time: Option<f64>,
     users: HashMap<u32, String>,
+    /// (time, ticks) of the rows shown, and the time of their last reading.
+    live: HashMap<u32, VecDeque<(f64, u64)>>,
+    last_live: f64,
 }
 
 impl Processes {
@@ -104,6 +110,52 @@ impl Processes {
             command,
             kernel,
         }
+    }
+
+    /// Current processor use of `pids`, percent of one core, over the last
+    /// instants. Reads one small file per process, at most ten times a second.
+    pub fn live_cpu(&mut self, now: f64, pids: &[u32]) -> Vec<(u32, f64)> {
+        if now - self.last_live < LIVE_STEP - 0.01 {
+            return Vec::new();
+        }
+        self.last_live = now;
+        let ticks_per_second = sys::sysconf(libc::_SC_CLK_TCK) as f64;
+        self.live.retain(|pid, _| pids.contains(pid));
+        pids.iter()
+            .filter_map(|&pid| {
+                let stat = sys::read(&format!("/proc/{pid}/stat"));
+                let ticks = parse::pid_stat(&stat)?.ticks;
+                let series = self.live.entry(pid).or_default();
+                if series.back().is_some_and(|&(then, _)| now - then > 1.5) {
+                    series.clear();
+                }
+                series.push_back((now, ticks));
+                while series.len() > 2 && series[1].0 <= now - LIVE_WINDOW {
+                    series.pop_front();
+                }
+                let (then, before) = series[0];
+                let elapsed = now - then;
+                // Too short a look would jump by steps of several percent.
+                let busy = ticks.saturating_sub(before) as f64 / ticks_per_second;
+                (elapsed >= 0.3).then(|| (pid, 100.0 * busy / elapsed))
+            })
+            .collect()
+    }
+
+    /// Bring the memory figures and the clock of a table up to date.
+    pub fn refresh(table: &mut ProcessTable) {
+        let meminfo = sys::read("/proc/meminfo");
+        let memory = parse::meminfo(&meminfo);
+        let value = |key: &str| memory.get(key).copied().unwrap_or(0);
+        table.mem_used = value("MemTotal").saturating_sub(value("MemAvailable"));
+        table.mem_total = value("MemTotal");
+        table.swap_used = value("SwapTotal").saturating_sub(value("SwapFree"));
+        table.swap_total = value("SwapTotal");
+        let local = sys::local_time();
+        table.clock = format!(
+            "{:02}:{:02}:{:02}",
+            local.tm_hour, local.tm_min, local.tm_sec
+        );
     }
 
     pub fn collect(&mut self, now: f64) -> ProcessTable {

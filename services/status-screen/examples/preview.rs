@@ -155,6 +155,7 @@ fn busy_pulse(status: &Status) -> Pulse {
 fn with_table(status: &Status) -> Pulse {
     let mut pulse = busy_pulse(status);
     pulse.set_table(processes());
+    pulse.fps = 29.0;
     pulse.advance(300.0);
     pulse
 }
@@ -187,10 +188,20 @@ fn check_frames(
     let mut screen = vec![0; frame.pixels().len()];
     let start = std::time::Instant::now();
     for i in 0..200 {
-        // A new ranking every second, as on the phone.
-        if i % 30 == 0 {
+        // A new ranking every three seconds and fresh readings ten times a
+        // second, as on the phone.
+        if i % 3 == 0 {
+            let pids = moving.row_pids();
+            let readings: Vec<(u32, f64)> = pids
+                .iter()
+                .take(6)
+                .map(|&pid| (pid, f64::from((pid + i) % 40)))
+                .collect();
+            moving.set_row_cpu(&readings);
+        }
+        if i % 90 == 0 {
             let mut next = processes();
-            next.processes.rotate_left(i as usize / 30 % 3);
+            next.processes.rotate_left(i as usize / 90 % 3);
             moving.set_table(next);
         }
         moving.advance(300.0 + f64::from(i) / 30.0);
@@ -236,6 +247,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     painter.status(&mut main, &status, &history, &pulse);
     let mut pulse = pulse;
     pulse.set_table(table.clone());
+    pulse.fps = 29.0;
     pulse.advance(300.0);
     painter.processes(&mut second, &pulse);
     painter.pulse(&mut live, &pulse, &info);

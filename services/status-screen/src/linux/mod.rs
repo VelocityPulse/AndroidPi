@@ -84,7 +84,10 @@ impl Buffers {
 /// Length of the slide over a whole screen, in seconds.
 const SLIDE: f64 = 0.2;
 
-/// Bookkeeping of the animated page.
+/// Seconds between two rankings of the process table. Its bars are live.
+const RANKING: f64 = 3.0;
+
+/// Bookkeeping of the animated pages.
 #[derive(Default)]
 struct Live {
     /// The screen shows the live page with nothing over it, so that a frame only
@@ -125,6 +128,8 @@ struct Daemon {
     painter: Painter,
     monitor: Monitor,
     processes: Processes,
+    /// Time of the next ranking.
+    next_ranking: f64,
     sampler: Sampler,
     pulse: Pulse,
     live: Live,
@@ -147,8 +152,7 @@ impl Daemon {
         self.sample();
         let now = self.now();
         if page == PROCESSES_PAGE {
-            let table = self.processes.collect(now);
-            self.pulse.set_table(table);
+            self.rank(now);
         }
         self.pulse.advance(now);
         match page {
@@ -171,6 +175,36 @@ impl Daemon {
         }
     }
 
+    /// Rank the processes again when due, else only refresh the figures above.
+    fn rank(&mut self, now: f64) {
+        match &mut self.pulse.table {
+            Some(table) if now < self.next_ranking - 0.05 => Processes::refresh(&mut table.data),
+            _ => {
+                // The first reading after a pause says little: rank again soon.
+                let warm = !self.processes.needs_warm_up(now);
+                let table = self.processes.collect(now);
+                self.next_ranking = now + if warm { RANKING } else { 1.0 };
+                self.pulse.set_table(table);
+            }
+        }
+    }
+
+    /// Keep the bars of the process rows up to date.
+    fn read_rows(&mut self) {
+        let pids = self.pulse.row_pids();
+        let readings = self.processes.live_cpu(self.now(), &pids);
+        self.pulse.set_row_cpu(&readings);
+    }
+
+    /// A frame reached the screen: keep the rate that is shown.
+    fn shown(&mut self, start: f64) {
+        let end = self.now();
+        self.live.frame(start, end);
+        if self.live.interval > 0.0 {
+            self.pulse.fps = 1.0 / self.live.interval;
+        }
+    }
+
     /// Move the animation on; returns what this frame redraws.
     fn next_frame(&mut self) -> Part {
         self.pulse.advance(self.now());
@@ -184,6 +218,9 @@ impl Daemon {
 
     /// One animation frame of `page`.
     fn animate_gauges(&mut self, page: usize, target: &mut Canvas) {
+        if page == PROCESSES_PAGE {
+            self.read_rows();
+        }
         let part = self.next_frame();
         self.live.drawn = self.painter.frame(target, page, &self.pulse, part);
     }
@@ -261,12 +298,16 @@ impl Daemon {
                 prepare,
                 redraw,
             } => {
+                let start = self.now();
                 if prepare {
                     self.render(page, &mut b.incoming);
                 }
                 match redraw {
                     Redraw::Nothing => {}
                     Redraw::Gauges => {
+                        if from == PROCESSES_PAGE || page == PROCESSES_PAGE {
+                            self.read_rows();
+                        }
                         let part = self.next_frame();
                         self.painter.frame(&mut b.frame, from, &self.pulse, part);
                         self.painter.frame(&mut b.incoming, page, &self.pulse, part);
@@ -279,6 +320,9 @@ impl Daemon {
                 let direction = if dx < 0.0 { -1 } else { 1 };
                 let offset = dx.abs().round() as u32;
                 self.screen.slide(&b.frame, &b.incoming, offset, direction);
+                if redraw != Redraw::Nothing {
+                    self.shown(start);
+                }
             }
             Action::Settle {
                 page,
@@ -326,9 +370,8 @@ impl Daemon {
                     self.screen.show(&b.output);
                     self.live.clean = live && plain;
                 }
-                if live && redraw == Redraw::Gauges {
-                    let end = self.now();
-                    self.live.frame(start, end);
+                if live && redraw != Redraw::Nothing {
+                    self.shown(start);
                 }
             }
         }
@@ -400,6 +443,7 @@ pub fn run() -> io::Result<()> {
         painter: Painter::new(fonts, config.clone()),
         monitor: Monitor::new(config.services.clone()),
         processes: Processes::new(),
+        next_ranking: 0.0,
         sampler: Sampler::default(),
         pulse: Pulse::default(),
         live: Live::default(),
@@ -525,6 +569,17 @@ mod tests {
         let slow = pulse.slow.unwrap();
         assert!(slow.tasks > 0);
         assert_eq!(slow.clock.len(), 8);
+    }
+
+    #[test]
+    fn reads_rows_live() {
+        let mut processes = Processes::new();
+        let own = std::process::id();
+        assert!(processes.live_cpu(1.0, &[own, 0]).is_empty());
+        std::thread::sleep(Duration::from_millis(50));
+        let readings = processes.live_cpu(1.5, &[own, 0]);
+        assert_eq!(readings.len(), 1);
+        assert_eq!(readings[0].0, own);
     }
 
     #[test]
