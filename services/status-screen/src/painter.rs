@@ -13,7 +13,7 @@ use crate::ui::{Choice, PAGES, menu_boxes, power_icon_box};
 
 /// Height of the strip left empty at the top: the rounded corners and the notch
 /// of the panel hide what is drawn there.
-const TOP: f32 = 48.0;
+const TOP: f32 = 56.0;
 /// Top of the first card of the process page.
 const CORES_TOP: f32 = TOP + 140.0;
 // Status page: the header, then the cards, a bit closer together than elsewhere.
