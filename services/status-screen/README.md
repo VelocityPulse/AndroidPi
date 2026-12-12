@@ -63,6 +63,9 @@ built the same way.
 
 - One visual style on three pages. Figures are redrawn every second (every 2 s
   before); gauges, graphs and liquids move at 30 frames a second.
+- While a finger holds a page half way, both visible pages stay alive.
+- The process page shows its frame rate in large figures; rows slide to their
+  new rank and their bars glide.
 - A page follows the finger during a swipe, and goes back if released before a
   third of the screen without a flick.
 - A third page, "Pulse": one ring sector per core, processor and network curves,

@@ -138,7 +138,7 @@ impl Painter {
     pub fn frame(&mut self, c: &mut Canvas, page: usize, pulse: &Pulse, part: Part) -> Vec<Rect> {
         match page {
             STATUS_PAGE => self.status_frame(c, pulse, part),
-            PROCESSES_PAGE => self.processes_frame(c, pulse),
+            PROCESSES_PAGE => self.processes_frame(c, pulse, part),
             _ => self.pulse_frame(c, pulse, part),
         }
     }
@@ -183,14 +183,6 @@ impl Painter {
     pub(crate) fn panel(&mut self, c: &mut Canvas, (y0, y1): (f32, f32)) {
         let right = c.width() as f32 - MARGIN;
         c.rounded_rect(Rect::new(MARGIN, y0, right, y1), RADIUS, CARD);
-    }
-
-    /// Page title with the clock and a line under it.
-    pub(crate) fn header(&mut self, c: &mut Canvas, title: &str, clock: &str, under: &str) {
-        let (left, right) = (MARGIN + 8.0, c.width() as f32 - MARGIN - 8.0);
-        self.text(c, left, TOP + 30.0, title, Style::Big, FG);
-        self.text_right(c, right, TOP + 36.0, clock, Style::Value, ACCENT);
-        self.text_right(c, right, TOP + 76.0, under, Style::Small, DIM);
     }
 
     fn power_symbol(c: &mut Canvas, cx: f32, cy: f32, r: f32, colour: Rgb, width: f32) {

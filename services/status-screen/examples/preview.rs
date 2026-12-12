@@ -151,6 +151,14 @@ fn busy_pulse(status: &Status) -> Pulse {
     pulse
 }
 
+/// The live state of the preview, with its process table.
+fn with_table(status: &Status) -> Pulse {
+    let mut pulse = busy_pulse(status);
+    pulse.set_table(processes());
+    pulse.advance(300.0);
+    pulse
+}
+
 /// Frames must leave no trace, stay inside the boxes they report, and are timed.
 fn check_frames(
     painter: &mut Painter,
@@ -159,7 +167,7 @@ fn check_frames(
     status: &Status,
 ) -> Result<(), Box<dyn Error>> {
     let mut frame = full.clone();
-    painter.frame(&mut frame, page, &busy_pulse(status), Part::All);
+    painter.frame(&mut frame, page, &with_table(status), Part::All);
     assert!(
         frame.pixels() == full.pixels(),
         "page {page}: a frame moved"
@@ -175,10 +183,16 @@ fn check_frames(
         "page {page}: drawn outside its boxes"
     );
 
-    let mut moving = busy_pulse(status);
+    let mut moving = with_table(status);
     let mut screen = vec![0; frame.pixels().len()];
     let start = std::time::Instant::now();
     for i in 0..200 {
+        // A new ranking every second, as on the phone.
+        if i % 30 == 0 {
+            let mut next = processes();
+            next.processes.rotate_left(i as usize / 30 % 3);
+            moving.set_table(next);
+        }
         moving.advance(300.0 + f64::from(i) / 30.0);
         let part = [Part::Graphs, Part::Liquid][i as usize % 2];
         let drawn = painter.frame(&mut frame, page, &moving, part);
@@ -220,7 +234,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     painter.status(&mut main, &status, &history, &pulse);
-    painter.processes(&mut second, &table, &pulse);
+    let mut pulse = pulse;
+    pulse.set_table(table.clone());
+    pulse.advance(300.0);
+    painter.processes(&mut second, &pulse);
     painter.pulse(&mut live, &pulse, &info);
     std::fs::write(out.join("screenshot.png"), main.png()?)?;
     std::fs::write(out.join("screenshot-2.png"), second.png()?)?;

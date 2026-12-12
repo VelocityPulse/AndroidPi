@@ -27,6 +27,7 @@ pub const POWEROFF_WAIT: &str = "Hold power to turn it back on";
 pub const PROCESSES: &str = "Processes";
 pub const CORES: &str = "CORES";
 pub const CORES_LEGEND: &str = "columns: load · under: GHz";
+pub const FPS: &str = "fps";
 pub const LOAD_AND_HEAT: &str = "PROCESSOR AND HEAT · 6 H";
 pub const LAST_MINUTES: &str = "last 5 min";
 pub const REACTOR_LEGEND: &str = "bars: load · around: GHz";

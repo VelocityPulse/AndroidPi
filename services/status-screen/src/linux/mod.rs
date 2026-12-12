@@ -146,6 +146,10 @@ impl Daemon {
     fn render(&mut self, page: usize, target: &mut Canvas) {
         self.sample();
         let now = self.now();
+        if page == PROCESSES_PAGE {
+            let table = self.processes.collect(now);
+            self.pulse.set_table(table);
+        }
         self.pulse.advance(now);
         match page {
             STATUS_PAGE => {
@@ -154,8 +158,7 @@ impl Daemon {
                     .status(target, &status, &self.monitor.history, &self.pulse);
             }
             PROCESSES_PAGE => {
-                let table = self.processes.collect(now);
-                self.painter.processes(target, &table, &self.pulse);
+                self.painter.processes(target, &self.pulse);
             }
             _ => {
                 let info = PulseInfo {
@@ -168,16 +171,20 @@ impl Daemon {
         }
     }
 
-    /// One animation frame of `page`.
-    fn animate_gauges(&mut self, page: usize, target: &mut Canvas) {
-        let now = self.now();
-        self.pulse.advance(now);
+    /// Move the animation on; returns what this frame redraws.
+    fn next_frame(&mut self) -> Part {
+        self.pulse.advance(self.now());
         self.live.count = self.live.count.wrapping_add(1);
-        let part = if self.live.count.is_multiple_of(2) {
+        if self.live.count.is_multiple_of(2) {
             Part::Graphs
         } else {
             Part::Liquid
-        };
+        }
+    }
+
+    /// One animation frame of `page`.
+    fn animate_gauges(&mut self, page: usize, target: &mut Canvas) {
+        let part = self.next_frame();
         self.live.drawn = self.painter.frame(target, page, &self.pulse, part);
     }
 
@@ -247,9 +254,27 @@ impl Daemon {
                 self.painter.countdown(&mut b.output, &b.frame, remaining);
                 self.screen.show(&b.output);
             }
-            Action::Drag { page, dx, prepare } => {
+            Action::Drag {
+                from,
+                page,
+                dx,
+                prepare,
+                redraw,
+            } => {
                 if prepare {
                     self.render(page, &mut b.incoming);
+                }
+                match redraw {
+                    Redraw::Nothing => {}
+                    Redraw::Gauges => {
+                        let part = self.next_frame();
+                        self.painter.frame(&mut b.frame, from, &self.pulse, part);
+                        self.painter.frame(&mut b.incoming, page, &self.pulse, part);
+                    }
+                    Redraw::Page => {
+                        self.render(from, &mut b.frame);
+                        self.render(page, &mut b.incoming);
+                    }
                 }
                 let direction = if dx < 0.0 { -1 } else { 1 };
                 let offset = dx.abs().round() as u32;

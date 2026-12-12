@@ -67,9 +67,16 @@ pub enum Action {
         direction: i8,
         remaining: f64,
     },
-    /// The page follows the finger, `dx` pixels away from its place, and
-    /// `page` comes in behind it. `prepare` asks to draw that page first.
-    Drag { page: usize, dx: f32, prepare: bool },
+    /// The page `from` follows the finger, `dx` pixels away from its place, and
+    /// `page` comes in behind it. `prepare` asks to draw that page first,
+    /// `redraw` to bring both up to date.
+    Drag {
+        from: usize,
+        page: usize,
+        dx: f32,
+        prepare: bool,
+        redraw: Redraw,
+    },
     /// The finger lifted: finish the slide to `page` if `commit`, else go back.
     Settle {
         page: usize,
@@ -122,7 +129,8 @@ pub struct Ui {
     last_render: f64,
     last_gauges: f64,
     /// The page is following the finger.
-    dragging: Option<usize>,
+    /// The page coming in and the finger offset, while a finger drags.
+    dragging: Option<(usize, f32)>,
     /// The current touch woke the screen up, so it does nothing else.
     ignore_touch: bool,
     /// Time the power button went down, while held.
@@ -218,7 +226,7 @@ impl Ui {
 
     /// Whether a page is visible and animated.
     fn live_gauges(&self) -> bool {
-        self.screen_on && self.has_frame && self.menu.is_none() && self.dragging.is_none()
+        self.screen_on && self.has_frame && self.menu.is_none()
     }
 
     /// The page before (`-1`) or after (`1`) the current one.
@@ -348,7 +356,7 @@ impl Ui {
             && self.has_frame
         {
             let other = self.neighbour(side(dx));
-            let prepare = self.dragging.take() != Some(other);
+            let prepare = self.dragging.take().is_none_or(|(page, _)| page != other);
             if commit {
                 self.page = other;
                 // The new page is rendered by the slide itself.
@@ -366,15 +374,31 @@ impl Ui {
             && self.has_frame
         {
             let other = self.neighbour(side(dx));
-            let prepare = self.dragging.replace(other) != Some(other);
+            let before = self.dragging.replace((other, dx));
+            let prepare = before.is_none_or(|(page, _)| page != other);
+            // A finger on the move is not interrupted by a full redraw, unless
+            // the figures are getting really old.
+            let moving = before.is_none_or(|(_, old)| (dx - old).abs() > 2.0);
             return Action::Drag {
+                from: self.page,
                 page: other,
                 dx,
                 prepare,
+                redraw: self.due(now, moving),
             };
         }
-        if self.dragging.is_some() {
-            return Action::Idle; // a finger holding still keeps what is shown
+        // A finger holding still: both pages go on living around it.
+        if let Some((other, dx)) = self.dragging {
+            return match self.due(now, false) {
+                Redraw::Nothing => Action::Idle,
+                redraw => Action::Drag {
+                    from: self.page,
+                    page: other,
+                    dx,
+                    prepare: false,
+                    redraw,
+                },
+            };
         }
         if events.turn != 0 && self.has_frame {
             self.page = self.neighbour(events.turn);
@@ -388,8 +412,25 @@ impl Ui {
         }
         // Redraw the data at its pace; in between (countdown ticks) only the
         // overlay changes.
-        let redraw = if !self.has_frame || now - self.last_render >= REFRESH - 0.05 {
+        let redraw = if self.has_frame {
+            self.due(now, false)
+        } else {
             self.has_frame = true;
+            (self.last_render, self.last_gauges) = (now, now);
+            Redraw::Page
+        };
+        Action::Show {
+            page: self.page,
+            redraw,
+            menu: self.menu,
+            remaining,
+        }
+    }
+
+    /// What is old enough to be drawn again. `busy` puts the full redraw off.
+    fn due(&mut self, now: f64, busy: bool) -> Redraw {
+        let patience = if busy { 3.0 * REFRESH } else { REFRESH };
+        if now - self.last_render >= patience - 0.05 {
             (self.last_render, self.last_gauges) = (now, now);
             Redraw::Page
         } else if self.live_gauges() && now - self.last_gauges >= FRAME - 0.004 {
@@ -397,12 +438,6 @@ impl Ui {
             Redraw::Gauges
         } else {
             Redraw::Nothing
-        };
-        Action::Show {
-            page: self.page,
-            redraw,
-            menu: self.menu,
-            remaining,
         }
     }
 }
@@ -512,7 +547,13 @@ mod tests {
     #[test]
     fn a_finger_changing_side_shows_the_other_neighbour() {
         let mut ui = awake();
-        let drag = |page, dx, prepare| Action::Drag { page, dx, prepare };
+        let drag = |page, dx, prepare| Action::Drag {
+            from: 0,
+            page,
+            dx,
+            prepare,
+            redraw: Redraw::Gauges,
+        };
         let left = finger(&mut ui, Gesture::Drag(-60.0), 101.0);
         assert_eq!(left, drag(1, -60.0, true));
         let right = finger(&mut ui, Gesture::Drag(60.0), 101.1);
@@ -531,16 +572,38 @@ mod tests {
     fn page_follows_the_finger() {
         let mut ui = awake();
         let drag = |prepare, dx| Action::Drag {
+            from: 0,
             page: 1,
             dx,
             prepare,
+            redraw: Redraw::Gauges,
         };
         let first = finger(&mut ui, Gesture::Drag(-40.0), 101.0);
         assert_eq!(first, drag(true, -40.0));
         let next = finger(&mut ui, Gesture::Drag(-90.0), 101.1);
         assert_eq!(next, drag(false, -90.0));
-        // Holding still redraws nothing over the slide.
-        assert_eq!(ui.step(103.0), Action::Idle);
+        // Holding still, the two pages go on being animated and refreshed.
+        // The figures are a second old: redrawn at once.
+        assert!(matches!(
+            ui.step(101.11),
+            Action::Drag {
+                redraw: Redraw::Page,
+                ..
+            }
+        ));
+        let redraws: Vec<Redraw> = (1..=30)
+            .map(|i| match ui.step(101.11 + f64::from(i) * 0.0334) {
+                Action::Drag {
+                    redraw, prepare, ..
+                } => {
+                    assert!(!prepare);
+                    redraw
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Page).count(), 1);
+        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Gauges).count(), 29);
         let release = Gesture::Drop {
             dx: -90.0,
             commit: false,

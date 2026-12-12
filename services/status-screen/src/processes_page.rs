@@ -3,8 +3,8 @@
 use crate::canvas::{Canvas, Rect, Style};
 use crate::data::ProcessTable;
 use crate::format::human_bytes;
-use crate::painter::{PAD, PROCESSES_PAGE, Painter, TOP, fraction, load_colour};
-use crate::pulse::Pulse;
+use crate::painter::{PAD, PROCESSES_PAGE, Painter, Part, TOP, fraction, load_colour};
+use crate::pulse::{Pulse, Row, Table};
 use crate::raster;
 use crate::text;
 use crate::theme::*;
@@ -15,6 +15,10 @@ const COLUMNS: (f32, f32) = (CORES_CARD.0 + 82.0, CORES_CARD.0 + 262.0);
 const MEMORY_CARD: (f32, f32) = (TOP + 460.0, TOP + 588.0);
 const ROW: f32 = 33.0;
 
+fn table_card(height: f32) -> (f32, f32) {
+    (MEMORY_CARD.1 + 16.0, height - 120.0)
+}
+
 /// Left edge and width of the slot of core `i` of `count`.
 fn slot(width: f32, i: usize, count: usize) -> (f32, f32) {
     let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
@@ -24,11 +28,15 @@ fn slot(width: f32, i: usize, count: usize) -> (f32, f32) {
 
 impl Painter {
     /// The whole process page.
-    pub fn processes(&mut self, c: &mut Canvas, p: &ProcessTable, pulse: &Pulse) {
+    pub fn processes(&mut self, c: &mut Canvas, pulse: &Pulse) {
         c.clear(BG);
         let width = c.width() as f32;
-        let tasks = text::tasks(p.total, p.running);
-        self.header(c, text::PROCESSES, &p.clock, &tasks);
+        self.text(c, MARGIN + 8.0, TOP + 22.0, text::PROCESSES, Style::Big, FG);
+        if let Some(table) = &pulse.table {
+            let p = &table.data;
+            let line = format!("{} · {}", p.clock, text::tasks(p.total, p.running));
+            self.text(c, MARGIN + 8.0, TOP + 92.0, &line, Style::Small, DIM);
+        }
 
         self.panel(c, CORES_CARD);
         let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
@@ -45,10 +53,12 @@ impl Painter {
             self.text_center(c, middle, COLUMNS.1 + 48.0, &number, Style::Small, DIM);
         }
 
-        self.memory_card(c, p);
-        self.table(c, p);
+        if let Some(table) = &pulse.table {
+            self.memory_card(c, &table.data);
+        }
+        self.table_head(c);
         self.footer(c, "", PROCESSES_PAGE);
-        self.processes_frame(c, pulse);
+        self.processes_frame(c, pulse, Part::All);
     }
 
     fn memory_card(&mut self, c: &mut Canvas, p: &ProcessTable) {
@@ -83,31 +93,51 @@ impl Painter {
         }
     }
 
-    /// The busiest processes, each with a bar as long as its share of a core.
-    fn table(&mut self, c: &mut Canvas, p: &ProcessTable) {
-        let (width, height) = (c.width() as f32, c.height() as f32);
-        let card = (MEMORY_CARD.1 + 16.0, height - 120.0);
+    /// Card and column titles of the process table.
+    fn table_head(&mut self, c: &mut Canvas) {
+        let card = table_card(c.height() as f32);
         self.panel(c, card);
-        let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
+        let x0 = MARGIN + PAD;
         let y = card.0 + PAD - 2.0;
         self.text(c, x0, y, text::COL_PID, Style::MonoBold, DIM);
         self.text(c, x0 + 84.0, y, text::COL_USER, Style::MonoBold, DIM);
         self.text_right(c, x0 + 250.0, y, text::COL_CPU, Style::MonoBold, DIM);
         self.text_right(c, x0 + 350.0, y, text::COL_MEM, Style::MonoBold, DIM);
         self.text(c, x0 + 372.0, y, text::COL_CMD, Style::MonoBold, DIM);
-        let mut ry = y + 36.0;
-        for (i, process) in p.processes.iter().enumerate() {
+    }
+
+    /// The busiest processes, each with a bar as long as its share of a core.
+    /// Returns the box that was repainted.
+    fn table_rows(&mut self, c: &mut Canvas, table: &Table) -> Rect {
+        let (width, height) = (c.width() as f32, c.height() as f32);
+        let card = table_card(height);
+        let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
+        let first = card.0 + PAD - 2.0 + 36.0;
+        let area = Rect::new(x0 - 12.0, first - 5.0, x1 + 12.0, card.1 - 8.0);
+        c.rect(area, CARD);
+        // Rows on their way up pass over the ones going down.
+        let mut rows: Vec<&Row> = table.rows.iter().collect();
+        rows.sort_by(|a, b| {
+            let rise = |r: &Row| r.place - r.index as f64;
+            rise(a).total_cmp(&rise(b))
+        });
+        for row in rows {
+            let ry = (first + row.place as f32 * ROW).round();
             if ry + ROW > card.1 - 8.0 {
-                break;
+                continue;
             }
+            let process = &table.data.processes[row.index];
             let stripe = Rect::new(x0 - 10.0, ry - 4.0, x1 + 10.0, ry + ROW - 6.0);
-            if i % 2 == 0 {
-                c.rounded_rect(stripe, 8.0, ROW_STRIPE);
-            }
-            let share = (process.cpu / 100.0).clamp(0.0, 1.0) as f32;
+            let base = if row.index.is_multiple_of(2) {
+                ROW_STRIPE
+            } else {
+                CARD
+            };
+            c.rect(stripe, CARD);
+            c.rounded_rect(stripe, 8.0, base);
+            let share = row.share as f32;
             if share >= 0.005 {
-                let base = if i % 2 == 0 { ROW_STRIPE } else { CARD };
-                let colour = load_colour(f64::from(share));
+                let colour = load_colour(row.share);
                 let end = stripe.x0 + (stripe.x1 - stripe.x0) * share.max(0.02);
                 let bar = Rect::new(stripe.x0, stripe.y0, end, stripe.y1);
                 c.rounded_rect(bar, 8.0, raster::mix(base, colour, 55));
@@ -135,13 +165,41 @@ impl Painter {
             self.text_right(c, x0 + 350.0, ry, &memory, Style::Mono, ink);
             let command = self.fit(&process.command, Style::Mono, x1 - (x0 + 372.0));
             self.text(c, x0 + 372.0, ry, &command, Style::Mono, ink);
-            ry += ROW;
         }
+        area
     }
 
-    /// The core columns alone, with their percentages.
-    pub(crate) fn processes_frame(&mut self, c: &mut Canvas, pulse: &Pulse) -> Vec<Rect> {
+    /// Frames per second, large, at the top right.
+    fn frame_rate(&mut self, c: &mut Canvas, fps: f64) -> Rect {
+        let right = c.width() as f32 - MARGIN - 8.0;
+        let area = Rect::new(right - 260.0, TOP + 18.0, right, TOP + 116.0);
+        c.rect(area, BG);
+        let colour = if fps >= 27.0 {
+            OK
+        } else if fps >= 20.0 {
+            WARN
+        } else {
+            BAD
+        };
+        let value = if fps > 0.0 {
+            format!("{fps:.0}")
+        } else {
+            "–".into()
+        };
+        self.text_right(c, right - 58.0, TOP + 10.0, &value, Style::Clock, colour);
+        self.text_right(c, right, TOP + 72.0, text::FPS, Style::Value, DIM);
+        area
+    }
+
+    /// The moving parts: frame rate, core columns, and the rows while they move.
+    pub(crate) fn processes_frame(
+        &mut self,
+        c: &mut Canvas,
+        pulse: &Pulse,
+        part: Part,
+    ) -> Vec<Rect> {
         let width = c.width() as f32;
+        let mut drawn = vec![self.frame_rate(c, pulse.fps())];
         let area = Rect::new(
             MARGIN + PAD - 4.0,
             COLUMNS.0 - 30.0,
@@ -164,6 +222,12 @@ impl Painter {
             let percent = format!("{:.0}%", 100.0 * usage.shown);
             self.text_center(c, middle, COLUMNS.0 - 18.0, &percent, Style::Small, FG);
         }
-        vec![area]
+        drawn.push(area);
+        if let Some(table) = &pulse.table
+            && (part == Part::All || pulse.table_moved)
+        {
+            drawn.push(self.table_rows(c, table));
+        }
+        drawn
     }
 }

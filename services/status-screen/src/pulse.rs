@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::data::Battery;
+use crate::data::{Battery, ProcessTable};
 
 /// Seconds between two readings of the fast counters.
 pub const FAST_STEP: f64 = 0.1;
@@ -155,6 +155,49 @@ pub struct CoreGauge {
     pub big: bool,
 }
 
+/// Rows of the process table that are animated, more than the screen can show.
+const TABLE_ROWS: usize = 24;
+
+/// A row of the process table on its way to its place.
+#[derive(Clone, Copy, Debug)]
+pub struct Row {
+    /// Rank in the last reading, its place in `Table::data`.
+    pub index: usize,
+    pub pid: u32,
+    /// Where it is drawn, in rows from the top.
+    pub place: f64,
+    /// Part of one core shown by its bar.
+    pub share: f64,
+}
+
+pub struct Table {
+    pub data: ProcessTable,
+    pub rows: Vec<Row>,
+}
+
+impl Table {
+    /// Move the rows towards their rank. Returns whether any of them moved.
+    fn advance(&mut self, dt: f64) -> bool {
+        let ease = 1.0 - (-dt / EASE).exp();
+        let mut moved = false;
+        let mut approach = |value: &mut f64, target: f64, close: f64| {
+            if *value != target {
+                *value += (target - *value) * ease;
+                if (*value - target).abs() < close {
+                    *value = target;
+                }
+                moved = true;
+            }
+        };
+        for row in &mut self.rows {
+            let cpu = self.data.processes[row.index].cpu / 100.0;
+            approach(&mut row.place, row.index as f64, 0.02);
+            approach(&mut row.share, cpu.clamp(0.0, 1.0), 0.003);
+        }
+        moved
+    }
+}
+
 #[derive(Default)]
 pub struct Pulse {
     pub cores: Vec<CoreGauge>,
@@ -167,6 +210,11 @@ pub struct Pulse {
     slow_at: f64,
     /// Turns of the scanner ring, its speed follows the load.
     pub sweep: f64,
+    pub table: Option<Table>,
+    /// The rows of the table changed at the last `advance`.
+    pub table_moved: bool,
+    /// Seconds between two frames, averaged.
+    interval: f64,
     /// Seconds of animation, for the waves.
     pub time: f64,
     last: Option<f64>,
@@ -221,6 +269,37 @@ impl Pulse {
         })
     }
 
+    /// A new reading of the processes: rows known before keep their place and
+    /// move from there.
+    pub fn set_table(&mut self, data: ProcessTable) {
+        let before = self.table.take().map(|t| t.rows).unwrap_or_default();
+        let rows = data
+            .processes
+            .iter()
+            .take(TABLE_ROWS)
+            .enumerate()
+            .map(|(index, p)| {
+                let old = before.iter().find(|r| r.pid == p.pid);
+                Row {
+                    index,
+                    pid: p.pid,
+                    place: old.map_or(index as f64, |r| r.place),
+                    share: old.map_or((p.cpu / 100.0).clamp(0.0, 1.0), |r| r.share),
+                }
+            })
+            .collect();
+        self.table = Some(Table { data, rows });
+    }
+
+    /// Frames drawn per second, 0 before the second one.
+    pub fn fps(&self) -> f64 {
+        if self.interval > 0.0 {
+            1.0 / self.interval
+        } else {
+            0.0
+        }
+    }
+
     /// Instant of the last `advance`.
     pub fn time_of_frame(&self) -> f64 {
         self.last.unwrap_or(0.0)
@@ -237,6 +316,15 @@ impl Pulse {
             core.usage.advance(dt);
         }
         self.cpu.advance(dt);
+        self.table_moved = self.table.as_mut().is_some_and(|t| t.advance(dt));
+        // Pauses are not frames.
+        if dt > 0.001 && dt < 0.5 {
+            self.interval = if self.interval > 0.0 {
+                self.interval * 0.93 + dt * 0.07
+            } else {
+                dt
+            };
+        }
         let dt = dt.min(0.1);
         self.sweep = (self.sweep + dt * (0.12 + 0.9 * self.cpu.shown)).fract();
         self.time += dt;
@@ -256,6 +344,7 @@ impl Pulse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data::Process;
 
     fn fast(usage: f64) -> Fast {
         let core = |number, max_freq| CoreReading {
@@ -291,6 +380,44 @@ mod tests {
         pulse.clear();
         assert!(pulse.cores.is_empty());
         assert_eq!(pulse.cpu_series.max(), 0.5);
+    }
+
+    #[test]
+    fn rows_slide_to_their_new_rank() {
+        let table = |order: [(u32, f64); 2]| ProcessTable {
+            clock: String::new(),
+            mem_used: 0,
+            mem_total: 0,
+            swap_used: 0,
+            swap_total: 0,
+            processes: order
+                .map(|(pid, cpu)| Process {
+                    pid,
+                    user: String::new(),
+                    cpu,
+                    rss: 0,
+                    command: String::new(),
+                    kernel: false,
+                })
+                .to_vec(),
+            total: 2,
+            running: 1,
+        };
+        let mut pulse = Pulse::default();
+        pulse.set_table(table([(1, 50.0), (2, 10.0)]));
+        pulse.advance(0.0);
+        pulse.set_table(table([(2, 90.0), (1, 5.0)]));
+        pulse.advance(0.033);
+        let rows = &pulse.table.as_ref().unwrap().rows;
+        assert!(pulse.table_moved);
+        assert!(rows[0].pid == 2 && rows[0].place > 0.5 && rows[0].share < 0.5);
+        for i in 2..40 {
+            pulse.advance(f64::from(i) * 0.033);
+        }
+        let rows = &pulse.table.as_ref().unwrap().rows;
+        assert!(!pulse.table_moved);
+        assert_eq!((rows[0].place, rows[0].share), (0.0, 0.9));
+        assert!((pulse.fps() - 30.3).abs() < 1.0);
     }
 
     #[test]
