@@ -2,6 +2,7 @@
 
 # Scripts and files that run on the phone or in WSL must keep LF endings
 *.sh text eol=lf
+*.sed text eol=lf
 *.py text eol=lf
 *.initd text eol=lf
 *.confd text eol=lf

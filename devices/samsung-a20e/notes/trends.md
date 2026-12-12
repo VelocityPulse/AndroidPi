@@ -9,3 +9,6 @@
 7. **A frozen or black screen is not a diagnosis.** Judge by USB and logs, and wait long enough (the first pmOS boot can take several minutes).
 8. **Windows is a bad host for USB networking with Samsung gadgets**: RNDIS fails, NCM is rejected. Plan for Linux (WSL + usbipd).
 9. **The pmOS edge branch changes fast** (zstd by default, `--direct-io`). These changes break old downstream 4.4 kernels. Read the nura.eco announcements before rebuilding.
+10. **A driver waiting for a missing firmware can cost minutes.** Look at the kernel log for 60 s gaps (`Falling back to user helper`) and lower `/sys/class/firmware/timeout` instead of hunting for the firmware.
+11. **Verify what a flash wrote with a fast read-back** (`head -c N dev | md5sum`), never byte by byte.
+12. **The config of a kernel that boots (`/proc/config.gz`) plus the closest public tree is often enough** to rebuild it, even without its exact sources.

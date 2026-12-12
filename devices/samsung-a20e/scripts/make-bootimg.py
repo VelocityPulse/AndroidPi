@@ -1,15 +1,22 @@
 """Build an Android boot image (header v1) for the Galaxy A20e test boots.
 
 Usage:
-  python make-bootimg.py OUT --kernel-from IMG|--kernel FILE --ramdisk-from IMG
-                         --header-from IMG [--cmdline-from IMG]
+  python make-bootimg.py OUT --kernel-from IMG|--kernel-file FILE --ramdisk-from IMG|--ramdisk-file FILE
+                         --cmdline-from IMG [--header-from IMG]
 
 Kernel and ramdisk can be taken from existing boot images. Header fields
-(name, os_version, addresses, page size) are copied from --header-from,
-so the result looks like the stock Samsung image to the bootloader.
+(name, os_version, addresses, page size) are those of the stock Samsung
+image (or copied from --header-from), so the bootloader sees a familiar one.
 """
 import argparse
 import struct
+
+# Header fields of the stock Samsung A202F boot image
+STOCK_HEADER = {
+    "name": b"SRPSA16A009RU".ljust(16, b"\0"), "os_version": 0x2004063C, "page_size": 2048,
+    "kernel_addr": 0x10008000, "ramdisk_addr": 0x11000000,
+    "second_addr": 0x10F00000, "tags_addr": 0x10000100,
+}
 
 
 def read_img(path):
@@ -56,10 +63,14 @@ def build(out, kernel, ramdisk, hdr, cmdline):
 
 p = argparse.ArgumentParser()
 p.add_argument("out")
-p.add_argument("--kernel-from", required=True)
-p.add_argument("--ramdisk-from", required=True)
-p.add_argument("--header-from", required=True)
+p.add_argument("--kernel-from")
+p.add_argument("--kernel-file", help="raw kernel image instead of --kernel-from")
+p.add_argument("--ramdisk-from")
+p.add_argument("--ramdisk-file", help="raw (already compressed) ramdisk instead of --ramdisk-from")
+p.add_argument("--header-from", help="copy the header fields of this image (default: STOCK_HEADER)")
 p.add_argument("--cmdline-from", required=True)
 a = p.parse_args()
-build(a.out, read_img(a.kernel_from)["kernel"], read_img(a.ramdisk_from)["ramdisk"],
-      read_img(a.header_from), read_img(a.cmdline_from)["cmdline"])
+ramdisk = open(a.ramdisk_file, "rb").read() if a.ramdisk_file else read_img(a.ramdisk_from)["ramdisk"]
+kernel = open(a.kernel_file, "rb").read() if a.kernel_file else read_img(a.kernel_from)["kernel"]
+header = read_img(a.header_from) if a.header_from else STOCK_HEADER
+build(a.out, kernel, ramdisk, header, read_img(a.cmdline_from)["cmdline"])

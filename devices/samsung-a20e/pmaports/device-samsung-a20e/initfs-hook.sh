@@ -11,6 +11,13 @@
 # scratch, in the same order as the Android/TWRP init scripts:
 # create and link the function, select it, write the UDC, then enable.
 
+# The MFC video codec driver asks for a firmware that does not exist every
+# time udev's v4l_id opens /dev/video6..9 on the real system, and each request
+# waits for the userspace firmware helper for 60 s (three rounds: about 180 s
+# of the boot). Nothing answers that helper, so shorten the wait. The setting
+# is global and survives switch_root.
+echo 1 > /sys/class/firmware/timeout 2>/dev/null
+
 CONFIGFS=/sys/kernel/config/usb_gadget/g1
 ANDROID=/sys/class/android_usb/android0
 FUNC=ncm.usb0

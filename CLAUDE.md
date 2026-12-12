@@ -23,7 +23,7 @@ Other rules:
 |---|---|---|
 | Huawei (pre-2023) | In the drawer, model unknown | No unlock code. Probably locked. |
 | Samsung Galaxy S20 FE | In the drawer, exact variant (SM-G780F or SM-G781B) to confirm | Main candidate. No packaged postmarketOS port ("Not Packaged", 2026-12-02). PC tooling: `docs/pc-tooling.md`. |
-| Samsung Galaxy A20e (SM-A202F) | Available | Next candidate (2026-12-02): not packaged but boots with a community kernel, `batt_slate_mode` present. Details in `docs/pc-tooling.md`. |
+| Samsung Galaxy A20e (SM-A202F) | **Running** (2026-12-12) | postmarketOS server `androidPi1`, charge limit and status screen. Details in `devices/samsung-a20e/`. |
 | CMF Phone 1 (Nothing, MediaTek Dimensity 7300, codename `tetris`) | In reserve | postmarketOS port not mature (see docs/conclusions.md). |
 
 Getting another phone from his relatives would be luck, not a plan. Do not suggest what to ask them.
@@ -80,4 +80,6 @@ Details and sources in `docs/conclusions.md`. Method to check a model in `docs/c
 
 A20e: full knowledge base in `devices/samsung-a20e/` (state, pitfalls, methods, journal, lessons). Read it before resuming, and keep it up to date.
 
-State as of 2026-12-04 evening: postmarketOS boots to the real system with the **TWRP kernel** (physwizz) and a USB hook rewritten for the Samsung composite driver. The phone answers ping on 172.16.42.1 **through WSL** (usbipd attach of busid 3-6, `cdc_ncm` driver). Windows alone does not work: the Samsung NCM driver rejects its frames. The fixes are still in the pmbootstrap chroot, not in the packages (see `devices/samsung-a20e/notes/state.md`). TWRP is in RECOVERY and serves as a workstation (adb root). The phone user's password was chosen by Clément: Claude must not choose it.
+State as of 2026-12-12: the A20e port is finished and in use. It runs postmarketOS with a **kernel built from sources** (physwizz tree), reachable over Wi-Fi (`ssh androidPi1`), with the charge limit (55/45%), the status screen and a mail hub installed by another project (do not break it). The BOOT image is built by `devices/samsung-a20e/scripts/build-boot.sh` and can be flashed from the running phone. TWRP is in RECOVERY as a fallback. Nothing is planned on it; minor open points are in `notes/state.md`.
+
+The phone user's password was chosen by Clément: Claude must not choose it. Root commands need it (only `doas reboot` does not): open a terminal window for him to type it.

@@ -35,3 +35,13 @@
 | 23 | Renamed to androidPi1, Wi-Fi MAC fixed, avahi (mDNS) | **`ssh androidPi1` from Windows**, no IP needed | IP lost after reboot because of the random MAC; paranoid network kernel (GID 3003) |
 
 Opus review (after attempt 14): watch USB longer, do not interpret the frozen screen, do not mix RNDIS and NCM.
+
+## 2026-12-12
+
+| # | Attempt | Result | Lesson |
+|---|---|---|---|
+| 24 | Clean BOOT image (stock initramfs + 2 fixes, no probe), xz with the default 64 MiB dictionary, flashed from the phone | **Boot loop** | The kernel cannot allocate a 64 MiB xz dictionary at unpack time |
+| 25 | Same, dictionary 1 MiB, flashed from TWRP | Boots, probe gone, CPU idle 84 % | |
+| 26 | + `firmware/timeout` = 1 in the hook, patch applied by the build script, flashed from the phone | **SSH back in about 75 s** (was 220 s), Wi-Fi, mail hub, status screen up | The 180 s were three 60 s waits for the MFC firmware |
+| 27 | Wake-up checks | Power, volume and touch wake the status screen (Clément) | |
+| 28 | Kernel built from physwizz's `a202R` tree with the running config: 3 build fixes (dtc `yylloc`, RTC `read_hrtime`, conn_gadget `__ANDROID__`) plus two Android version variables | **Boots, SSH in 49 s**, Wi-Fi, charge limit, sensors, mail hub | The TWRP binary is no longer needed |
