@@ -6,9 +6,9 @@ use std::f32::consts::{PI, TAU};
 use crate::canvas::{Canvas, Rect};
 use crate::theme::*;
 
-/// `over` over `under`, `alpha` out of 255.
+/// `over` on top of `under`, `alpha` out of 255.
 #[inline]
-fn mix(under: Rgb, over: Rgb, alpha: u32) -> Rgb {
+pub fn mix(under: Rgb, over: Rgb, alpha: u32) -> Rgb {
     let channel = |u: u8, o: u8| {
         let value = u32::from(o) * alpha + u32::from(u) * (255 - alpha);
         // Division by 255, rounded.
@@ -30,7 +30,6 @@ fn byte(value: f32) -> u8 {
 pub const DISC: f32 = 128.0;
 const SWEEP: (f32, f32) = (134.0, 140.0);
 const CELLS: (f32, f32) = (152.0, 282.0);
-const SPEED: (f32, f32) = (290.0, 297.0);
 /// Boxes `Reactor::bounds` cuts the circle into.
 pub const BANDS: usize = 8;
 /// Cells per core.
@@ -57,14 +56,6 @@ struct Edge {
     colour: u32,
 }
 
-struct Speed {
-    at: u32,
-    sector: u8,
-    /// Position along the sector, 0 to 255.
-    along: u8,
-    shape: u8,
-}
-
 struct Ring {
     at: u32,
     /// Fraction of a turn.
@@ -85,7 +76,6 @@ pub struct Reactor {
     cores: usize,
     runs: Vec<Run>,
     edges: Vec<Edge>,
-    speeds: Vec<Speed>,
     ring: Vec<Ring>,
     disc: Vec<Span>,
     disc_pixels: Vec<[u8; 4]>,
@@ -97,7 +87,6 @@ pub struct Sector {
     /// 0 to 1.
     pub usage: f64,
     pub peak: f64,
-    pub speed: f64,
     pub big: bool,
 }
 
@@ -132,12 +121,11 @@ impl Reactor {
             cores,
             runs: vec![],
             edges: vec![],
-            speeds: vec![],
             ring: vec![],
             disc: vec![],
             disc_pixels: vec![],
         };
-        let reach = SPEED.1 + 8.0;
+        let reach = CELLS.1 + 8.0;
         let rows = (cy - reach).max(0.0) as u32..((cy + reach) as u32).min(height);
         for y in rows {
             for x in (cx - reach).max(0.0) as u32..((cx + reach) as u32).min(width) {
@@ -158,26 +146,13 @@ impl Reactor {
                         angle: (angle / TAU * 65535.0) as u16,
                         shape,
                     });
-                } else if r > CELLS.0 - 7.0 && r < SPEED.1 + 1.0 {
+                } else if r > CELLS.0 - 7.0 && r < CELLS.1 + 7.0 {
                     let sector = ((angle / sector_angle) as usize).min(cores - 1);
                     let inside = angle - sector as f32 * sector_angle;
                     // Distance to the nearest side of the sector, negative in
                     // the gap.
                     let to_side = inside.min(sector_angle - inside).min(PI / 2.0);
                     let side = r * to_side.sin() - SECTOR_GAP / 2.0;
-                    if r > SPEED.0 - 1.0 {
-                        let shape =
-                            byte((r - SPEED.0 + 0.5).min(SPEED.1 - r + 0.5).min(side + 0.5));
-                        if shape > 0 {
-                            reactor.speeds.push(Speed {
-                                at,
-                                sector: sector as u8,
-                                along: byte(inside / sector_angle),
-                                shape,
-                            });
-                        }
-                        continue;
-                    }
                     let segment = (((r - CELLS.0 + SEGMENT_GAP / 2.0) / pitch).floor() as isize)
                         .clamp(0, SEGMENTS as isize - 1) as usize;
                     let from = CELLS.0 + segment as f32 * pitch;
@@ -233,7 +208,7 @@ impl Reactor {
     /// Screen boxes covering everything `draw` paints, around (`cx`, `cy`):
     /// bands following the circle, so that little else gets copied.
     pub fn bounds(cx: f32, cy: f32) -> [Rect; BANDS] {
-        let r = SPEED.1 + 2.0;
+        let r = CELLS.1 + 8.0;
         let height = 2.0 * r / BANDS as f32;
         std::array::from_fn(|i| {
             let top = -r + height * i as f32;
@@ -280,17 +255,6 @@ impl Reactor {
         }
         for edge in &self.edges {
             data[edge.at as usize] = table[edge.colour as usize];
-        }
-        for p in &self.speeds {
-            let s = sectors.get(usize::from(p.sector));
-            let on = s.is_some_and(|s| f64::from(p.along) / 255.0 <= s.speed);
-            let big = s.is_some_and(|s| s.big);
-            let colour = match (on, big) {
-                (false, _) => TRACK_LOW,
-                (true, false) => LITTLE_HIGH,
-                (true, true) => BIG_HIGH,
-            };
-            data[p.at as usize] = opaque(mix(BG, colour, u32::from(p.shape)));
         }
         // Two comets half a turn apart.
         let phase = (sweep.fract() * 65535.0) as u16;
@@ -398,8 +362,18 @@ pub fn area(
     }
 }
 
-/// A rounded tile filled up to `level` with a liquid whose surface moves.
-pub fn liquid(c: &mut Canvas, rect: Rect, radius: f32, level: f64, colour: Rgb, time: f64) {
+/// A rounded tile filled up to `level` with a liquid whose surface moves. The
+/// last argument is the colour around the tile and the one of its empty part.
+#[allow(clippy::too_many_arguments)]
+pub fn liquid(
+    c: &mut Canvas,
+    rect: Rect,
+    radius: f32,
+    level: f64,
+    colour: Rgb,
+    time: f64,
+    (under, inside): (Rgb, Rgb),
+) {
     let (x0, y0, x1, y1) = pixel_box(c, rect);
     let width = c.width() as usize;
     let surface = y1 as f32 - level.clamp(0.0, 1.0) as f32 * (y1 - y0) as f32;
@@ -424,7 +398,7 @@ pub fn liquid(c: &mut Canvas, rect: Rect, radius: f32, level: f64, colour: Rgb, 
         let strength = u32::from(byte(0.42 - 0.22 * depth));
         let row = &mut data[y * width + x0..y * width + x1];
         for (pixel, &(back, front, inward)) in row.iter_mut().zip(&columns) {
-            let mut rgb = CARD;
+            let mut rgb = inside;
             // Far above both waves there is only the card.
             if fy > back - 2.0 || fy > front - 2.0 {
                 rgb = mix(rgb, colour, u32::from(byte(fy - back)) * 60 / 255);
@@ -436,7 +410,122 @@ pub fn liquid(c: &mut Canvas, rect: Rect, radius: f32, level: f64, colour: Rgb, 
             }
             if ey > 0.0 && inward < radius {
                 let shape = byte(radius - (radius - inward).hypot(ey) + 0.5);
-                rgb = mix(BG, rgb, u32::from(shape));
+                rgb = mix(under, rgb, u32::from(shape));
+            }
+            *pixel = opaque(rgb);
+        }
+    }
+}
+
+/// Width of the halo around a ring or a column, in pixels.
+const HALO: f32 = 7.0;
+
+/// A donut gauge: `value` (0 to 1) of a turn lit from twelve o'clock, fading
+/// from `from` to `to`, with round ends and a glow. Repaints the square of side
+/// `2 * (radius + 7)` over `under`.
+#[allow(clippy::too_many_arguments)]
+pub fn ring(
+    c: &mut Canvas,
+    (cx, cy): (f32, f32),
+    radius: f32,
+    thickness: f32,
+    value: f64,
+    from: Rgb,
+    to: Rgb,
+    under: Rgb,
+) {
+    let value = value.clamp(0.0, 1.0) as f32;
+    let half = thickness / 2.0;
+    let middle = radius - half;
+    let reach = radius + HALO;
+    let (x0, y0, x1, y1) = pixel_box(c, Rect::new(cx - reach, cy - reach, cx + reach, cy + reach));
+    let width = c.width() as usize;
+    let end = value * TAU;
+    // Centres of the round ends of the lit arc.
+    let caps = [0.0, end].map(|a: f32| (middle * a.sin(), -middle * a.cos()));
+    let data = c.pixels_mut().as_chunks_mut::<4>().0;
+    for y in y0..y1 {
+        let dy = y as f32 + 0.5 - cy;
+        let row = &mut data[y * width + x0..y * width + x1];
+        for (i, pixel) in row.iter_mut().enumerate() {
+            let dx = (x0 + i) as f32 + 0.5 - cx;
+            let r = dx.hypot(dy);
+            // Positive inside the band of the ring.
+            let band = half - (r - middle).abs();
+            let mut rgb = under;
+            if band > -HALO {
+                rgb = mix(rgb, TRACK_LOW, u32::from(byte(band + 0.5)));
+                if value > 0.0 {
+                    let angle = (dx.atan2(-dy) + TAU) % TAU;
+                    let mut lit = if angle <= end { band } else { -HALO };
+                    for (px, py) in caps {
+                        lit = lit.max(half - (dx - px).hypot(dy - py));
+                    }
+                    if lit > -HALO {
+                        // The very start of the ring belongs to its first cap.
+                        let part = if angle > end + (TAU - end) / 2.0 {
+                            0.0
+                        } else {
+                            (angle / end).min(1.0)
+                        };
+                        let colour = mix(from, to, u32::from(byte(part)));
+                        let strength = if lit > -0.5 {
+                            byte(lit + 0.5).max(byte(0.34))
+                        } else {
+                            byte(0.34 * (1.0 + lit / HALO).powi(2))
+                        };
+                        rgb = mix(rgb, colour, u32::from(strength));
+                    }
+                }
+            }
+            *pixel = opaque(rgb);
+        }
+    }
+}
+
+/// Cells of a column gauge.
+pub const STEPS: usize = 16;
+
+/// A column of cells lit from the bottom up to `level`, with a mark at `peak`.
+/// The glow reaches `HALO` pixels on both sides of `rect`.
+pub fn column(c: &mut Canvas, rect: Rect, level: f64, peak: f64, low: Rgb, high: Rgb, under: Rgb) {
+    let wide = Rect::new(rect.x0 - HALO, rect.y0, rect.x1 + HALO, rect.y1);
+    let (x0, y0, x1, y1) = pixel_box(c, wide);
+    let width = c.width() as usize;
+    let gap = 3.0;
+    let pitch = (rect.y1 - rect.y0 + gap) / STEPS as f32;
+    let lit = level.clamp(0.0, 1.0) * STEPS as f64;
+    let peak = (peak.clamp(0.0, 1.0) * STEPS as f64).ceil() as usize;
+    let centre = (rect.x0 + rect.x1) / 2.0;
+    let half = (rect.x1 - rect.x0) / 2.0;
+    let data = c.pixels_mut().as_chunks_mut::<4>().0;
+    for y in y0..y1 {
+        // Height above the bottom of the column.
+        let above = rect.y1 - y as f32 - 0.5;
+        let step = ((above / pitch).floor().max(0.0) as usize).min(STEPS - 1);
+        let inside = above - step as f32 * pitch;
+        let covered = ((pitch - gap) - inside + 0.5)
+            .min(inside + 0.5)
+            .clamp(0.0, 1.0);
+        let colour = mix(low, high, (step * 255 / (STEPS - 1)) as u32);
+        let part = u32::from(byte((lit - step as f64) as f32));
+        let mut cell = mix(TRACK_LOW, colour, part);
+        let mut glow = part;
+        if step + 1 == peak && part < 128 {
+            cell = mix(colour, FG, 90);
+            glow = 200;
+        }
+        let row = &mut data[y * width + x0..y * width + x1];
+        for (i, pixel) in row.iter_mut().enumerate() {
+            // Positive inside the column.
+            let side = half - ((x0 + i) as f32 + 0.5 - centre).abs();
+            let mut rgb = under;
+            if side > -0.5 {
+                let shape = covered * (side + 0.5).min(1.0);
+                rgb = mix(rgb, cell, u32::from(byte(shape)));
+            } else if covered > 0.0 {
+                let halo = 0.3 * (1.0 + side / HALO).max(0.0).powi(2) * covered;
+                rgb = mix(rgb, colour, (u32::from(byte(halo)) * glow) >> 8);
             }
             *pixel = opaque(rgb);
         }
@@ -486,6 +575,32 @@ mod tests {
     }
 
     #[test]
+    fn rings_and_columns_light_up_to_their_value() {
+        let mut c = Canvas::new(200, 200).unwrap();
+        c.clear(BG);
+        // A quarter turn: lit at one o'clock, dark at seven.
+        ring(&mut c, (100.0, 100.0), 60.0, 14.0, 0.25, OK, OK, CARD);
+        assert_eq!(pixel(&c, 126, 54), OK);
+        assert_eq!(pixel(&c, 73, 146), TRACK_LOW);
+        assert_eq!(pixel(&c, 100, 100), CARD);
+        assert_eq!(pixel(&c, 10, 10), BG);
+        ring(&mut c, (100.0, 100.0), 60.0, 14.0, 0.0, OK, OK, CARD);
+        assert_eq!(pixel(&c, 126, 54), TRACK_LOW);
+
+        column(
+            &mut c,
+            Rect::new(20.0, 20.0, 60.0, 180.0),
+            0.5,
+            0.5,
+            OK,
+            OK,
+            CARD,
+        );
+        assert_eq!(pixel(&c, 40, 177), OK);
+        assert_eq!(pixel(&c, 40, 24), TRACK_LOW);
+    }
+
+    #[test]
     fn curve_and_liquid_stay_in_their_box() {
         let mut c = Canvas::new(100, 60).unwrap();
         c.clear(BG);
@@ -501,7 +616,8 @@ mod tests {
         assert_eq!(pixel(&c, 9, 30), BG);
         assert_eq!(pixel(&c, 50, 50), BG);
         assert_eq!(pixel(&c, 15, 12), CARD);
-        liquid(&mut c, Rect::new(10.0, 10.0, 90.0, 50.0), 8.0, 0.5, OK, 1.0);
+        let tile = Rect::new(10.0, 10.0, 90.0, 50.0);
+        liquid(&mut c, tile, 8.0, 0.5, OK, 1.0, (BG, CARD));
         assert_eq!(pixel(&c, 10, 10), BG);
         assert_eq!(pixel(&c, 50, 13), CARD);
         assert_ne!(pixel(&c, 50, 45), CARD);

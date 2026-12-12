@@ -1,7 +1,7 @@
 # status-screen
 
 Touch status screen for a headless phone server: clock, battery, network,
-system, services, an htop-like process page and an animated "Pulse" page. The panel stays off until a
+system, services, an htop-like process page and a "Pulse" page. The panel stays off until a
 button or a touch wakes it.
 
 Two implementations for now:
@@ -61,13 +61,15 @@ built the same way.
 
 ## Differences from the Python version
 
-- Pages are redrawn every second instead of every 2 s; the processor gauges
-  move 10 times a second, each figure covering the last half second.
+- One visual style on three pages. Figures are redrawn every second (every 2 s
+  before); gauges, graphs and liquids move at 30 frames a second.
 - A page follows the finger during a swipe, and goes back if released before a
   third of the screen without a flick.
-- A third page, "Pulse", animated at 30 fps: one ring sector per core, scrolling
-  processor and network curves, battery, temperatures and the 6 h of processor
-  heat that were recorded but never shown.
+- A third page, "Pulse": one ring sector per core, processor and network curves,
+  battery, temperatures and the 6 h of processor heat that were recorded but
+  never shown.
+- The 5 minute curves are recorded once a second even with the panel off, so
+  the daemon is no longer completely idle then.
 - The panel sleeps after 60 s instead of 30 s (`SCREEN_TIMEOUT`).
 - A strip is left empty at the top, hidden by the corners and notch of the panel.
 - `nmcli` runs in the background, so it freezes neither gauges nor slides.
@@ -84,16 +86,17 @@ built the same way.
 | File | Content |
 |---|---|
 | `src/ui.rs` | Wake, sleep, pages, power menu (no I/O) |
-| `src/painter.rs`, `src/canvas.rs` | Page layouts and drawing primitives |
-| `src/pulse.rs`, `src/pulse_page.rs`, `src/raster.rs` | Animation, layout and pixel loops of the Pulse page |
+| `src/painter.rs`, `src/canvas.rs` | What the pages share, and drawing primitives |
+| `src/status_page.rs`, `src/processes_page.rs`, `src/pulse_page.rs` | Page layouts |
+| `src/pulse.rs`, `src/raster.rs` | Animation state and pixel loops |
 | `src/parse.rs`, `src/cores.rs`, `src/history.rs`, `src/gesture.rs` | `/proc` parsers, gauge averaging, saved history, touch gestures |
 | `src/linux/` | Framebuffer, input devices, sysfs, event loop |
 
-## Cost of the Pulse page
+## Cost of the animation
 
-A frame takes about 9 ms on a Cortex-A53 core of the A20e, against 21 ms with
-straightforward per-pixel loops. What keeps it there: the ring is mapped to runs
+A frame of the Pulse page first took 21 ms on a Cortex-A53 core of the A20e with
+straightforward per-pixel loops, then 9 ms. What made the difference: the ring is mapped to runs
 and colour tables once, pictures are walked row by row, and only the moving boxes
-are copied to the framebuffer. To time it on the device, build the preview for
+are copied to the framebuffer. To time the frames on the device, build the preview for
 it (`cargo build --release --target aarch64-unknown-linux-musl --example
 preview`) and run it there with the DejaVu directory and an output directory.

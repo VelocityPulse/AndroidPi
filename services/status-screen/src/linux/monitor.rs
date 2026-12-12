@@ -6,7 +6,6 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use status_screen::cores::CoreWindow;
 use status_screen::data::{Battery, ChargeState, Disk, Network, Status, System};
 use status_screen::history::{self, History};
 use status_screen::parse::{self, CpuTicks};
@@ -75,13 +74,10 @@ pub struct Monitor {
     services: Vec<String>,
     zones: Vec<(String, String)>,
     last_sample: Option<f64>,
-    /// (time, received, sent).
-    last_net: Option<(f64, i64, i64)>,
     /// (time, address, connection name).
     ssid: Option<(f64, String, String)>,
     /// nmcli run in progress: (start, address, process).
     query: Option<(Instant, String, Child)>,
-    gauge: CoreWindow,
     /// Ticks at the previous history sample.
     cpu_window: Option<CpuTicks>,
 }
@@ -94,10 +90,8 @@ impl Monitor {
             services,
             zones: thermal_zones(),
             last_sample: None,
-            last_net: None,
             ssid: None,
             query: None,
-            gauge: CoreWindow::default(),
             cpu_window: None,
         }
     }
@@ -154,16 +148,6 @@ impl Monitor {
             .collect()
     }
 
-    /// CPU busy percentage over the last half second (load average is useless
-    /// on this kernel: idle kernel threads in D state push it above 20).
-    pub fn cpu(&mut self, now: f64) -> f64 {
-        let Some(ticks) = cpu_ticks() else {
-            return 0.0;
-        };
-        // The total counts as a single core.
-        self.gauge.push(now, vec![(0, ticks)])[0].1
-    }
-
     pub fn cpus() -> usize {
         sys::sysconf(libc::_SC_NPROCESSORS_ONLN) as usize
     }
@@ -218,22 +202,10 @@ impl Monitor {
         let ssid = self.connection_name(now, &ip);
         let quality =
             parse::wireless_quality(&sys::read("/proc/net/wireless"), WIFI).unwrap_or(0.0);
-        let received = sys::read_int(&format!("/sys/class/net/{WIFI}/statistics/rx_bytes"));
-        let sent = sys::read_int(&format!("/sys/class/net/{WIFI}/statistics/tx_bytes"));
-        let (rx, tx) = self.last_net.map_or((0.0, 0.0), |(then, rx0, tx0)| {
-            let elapsed = (now - then).max(0.1);
-            (
-                (received - rx0) as f64 / elapsed,
-                (sent - tx0) as f64 / elapsed,
-            )
-        });
-        self.last_net = Some((now, received, sent));
         Network {
             ssid,
             ip,
             signal: (quality / 70.0).min(1.0),
-            rx,
-            tx,
         }
     }
 
@@ -280,13 +252,12 @@ impl Monitor {
         disks
     }
 
-    fn system(&mut self, now: f64) -> System {
+    fn system(&self) -> System {
         let meminfo = sys::read("/proc/meminfo");
         let memory = parse::meminfo(&meminfo);
         let total = memory.get("MemTotal").copied().unwrap_or(0);
         let available = memory.get("MemAvailable").copied().unwrap_or(0);
         System {
-            cpu: self.cpu(now),
             cpus: Self::cpus(),
             temps: self.temperatures(),
             mem_used: total.saturating_sub(available),
@@ -307,14 +278,13 @@ impl Monitor {
         let weekday = text::WEEKDAYS[(local.tm_wday as usize + 6) % 7];
         let month = text::MONTHS[local.tm_mon as usize % 12];
         Status {
-            clock: format!("{time}:{:02}", local.tm_sec),
             time,
             date: format!("{weekday}, {month} {}", local.tm_mday),
             host: sys::hostname(),
             uptime: format::uptime(uptime as u64),
             battery: self.battery(),
             network: self.network(now),
-            system: self.system(now),
+            system: self.system(),
             services: self
                 .services
                 .iter()

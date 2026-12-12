@@ -27,9 +27,6 @@ pub struct Network {
     pub ip: String,
     /// Link quality, 0 to 1.
     pub signal: f64,
-    /// Bytes per second.
-    pub rx: f64,
-    pub tx: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -42,8 +39,6 @@ pub struct Disk {
 
 #[derive(Clone, Debug)]
 pub struct System {
-    /// Percent.
-    pub cpu: f64,
     pub cpus: usize,
     /// Labelled sensors, `None` when the thermal zone does not exist.
     pub temps: Vec<(&'static str, Option<f64>)>,
@@ -55,7 +50,6 @@ pub struct System {
 #[derive(Clone, Debug)]
 pub struct Status {
     pub time: String,
-    pub clock: String,
     pub date: String,
     pub host: String,
     pub uptime: String,
@@ -63,15 +57,6 @@ pub struct Status {
     pub network: Network,
     pub system: System,
     pub services: Vec<(String, bool)>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Core {
-    pub number: usize,
-    /// Percent.
-    pub usage: f64,
-    /// Megahertz, 0 when unknown.
-    pub freq: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -89,7 +74,6 @@ pub struct Process {
 #[derive(Clone, Debug)]
 pub struct ProcessTable {
     pub clock: String,
-    pub cores: Vec<Core>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub swap_used: u64,

@@ -1,16 +1,12 @@
 //! Readings of the live page: cheap ones ten times a second, the rest once.
 
-use std::collections::VecDeque;
-
 use status_screen::cores::CoreWindow;
-use status_screen::parse;
-use status_screen::pulse::{CoreReading, FAST_STEP, Fast, Pulse, Slow};
+use status_screen::parse::{self, CpuTicks};
+use status_screen::pulse::{CoreReading, FAST_STEP, Fast, Pulse, RECORD_STEP, Slow};
 
 use super::monitor::{Monitor, WIFI};
 use super::sys;
 
-/// Seconds of traffic behind the network figures.
-const NET_WINDOW: f64 = 0.5;
 const SLOW_STEP: f64 = 1.0;
 const FLASH: &str = "mmcblk0";
 
@@ -41,13 +37,14 @@ fn counters(stat: &str) -> [u64; 4] {
 pub struct Sampler {
     cores: CoreWindow,
     total: CoreWindow,
-    /// (time, received, sent).
-    net: VecDeque<(f64, i64, i64)>,
     last_fast: Option<f64>,
     /// Time and counters of the last slow reading.
     last_slow: Option<(f64, [u64; 4])>,
     /// Highest frequency of each core, it never changes.
     max_freq: Vec<(usize, u64)>,
+    /// Time, processor ticks, bytes received and sent at the last point of the
+    /// graphs.
+    recorded: Option<(f64, CpuTicks, i64, i64)>,
 }
 
 impl Sampler {
@@ -77,27 +74,7 @@ impl Sampler {
                 max_freq: self.max_freq(number),
             })
             .collect();
-        self.net.push_back((now, net_bytes("rx"), net_bytes("tx")));
-        while self.net.len() > 2 && self.net[1].0 <= now - NET_WINDOW {
-            self.net.pop_front();
-        }
-        let (then, rx0, tx0) = self.net[0];
-        let (_, rx1, tx1) = self.net[self.net.len() - 1];
-        // A single sample, or one from long ago, gives no rate.
-        let elapsed = now - then;
-        let rate = |bytes: i64| {
-            if elapsed > 0.05 && elapsed < 2.0 {
-                bytes.max(0) as f64 / elapsed
-            } else {
-                0.0
-            }
-        };
-        Fast {
-            cores,
-            cpu,
-            rx: rate(rx1 - rx0),
-            tx: rate(tx1 - tx0),
-        }
+        Fast { cores, cpu }
     }
 
     fn slow(&mut self, now: f64, monitor: &Monitor) -> Slow {
@@ -120,11 +97,15 @@ impl Sampler {
             .next()
             .and_then(|s| s.parse().ok())
             .unwrap_or(0.0);
+        let time = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         Slow {
             clock: format!(
                 "{:02}:{:02}:{:02}",
                 local.tm_hour, local.tm_min, local.tm_sec
             ),
+            second: f64::from(local.tm_sec) + f64::from(time.subsec_millis()) / 1000.0,
             uptime: status_screen::format::uptime(uptime as u64),
             battery: monitor.battery(),
             temps: monitor.temperatures(),
@@ -137,6 +118,37 @@ impl Sampler {
         }
     }
 
+    pub fn until_next_record(&self, now: f64) -> f64 {
+        self.recorded
+            .map_or(0.0, |(then, ..)| RECORD_STEP - (now - then))
+    }
+
+    /// Add a point to the graphs if one is due. This goes on while the panel is
+    /// off; it costs three small reads a second.
+    pub fn record(&mut self, now: f64, pulse: &mut Pulse) {
+        if self.until_next_record(now) > 0.02 {
+            return;
+        }
+        let total = parse::total_cpu(&sys::read("/proc/stat")).unwrap_or_default();
+        let (received, sent) = (net_bytes("rx"), net_bytes("tx"));
+        if let Some((then, previous, rx, tx)) = self.recorded.replace((now, total, received, sent))
+        {
+            let elapsed = (now - then).max(0.1);
+            let rate = |bytes: i64| bytes.max(0) as f64 / elapsed;
+            let busy = total.busy_since(previous).unwrap_or(0.0) / 100.0;
+            pulse.record(now, busy, rate(received - rx), rate(sent - tx));
+        }
+    }
+
+    /// The panel goes off: forget all but what the graphs need.
+    pub fn sleep(&mut self) {
+        *self = Self {
+            recorded: self.recorded,
+            max_freq: std::mem::take(&mut self.max_freq),
+            ..Self::default()
+        };
+    }
+
     /// Feed `pulse` with whatever is due.
     pub fn sample(&mut self, now: f64, pulse: &mut Pulse, monitor: &Monitor) {
         if self
@@ -144,13 +156,13 @@ impl Sampler {
             .is_none_or(|then| now - then >= FAST_STEP - 0.01)
         {
             self.last_fast = Some(now);
-            pulse.push(now, self.fast(now));
+            pulse.push(self.fast(now));
         }
         let due = self
             .last_slow
             .is_none_or(|(then, _)| now - then >= SLOW_STEP - 0.05);
         if due || pulse.slow.is_none() {
-            pulse.slow = Some(self.slow(now, monitor));
+            pulse.set_slow(now, self.slow(now, monitor));
         }
     }
 }

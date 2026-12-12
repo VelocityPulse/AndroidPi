@@ -3,7 +3,6 @@
 
 use crate::canvas::Rect;
 use crate::gesture::{ABS_MT_TRACKING_ID, EV_ABS, EV_KEY, Gesture};
-use crate::painter::PULSE_PAGE;
 use crate::theme::MARGIN;
 
 pub const KEY_VOLUMEDOWN: u16 = 114;
@@ -13,9 +12,7 @@ pub const KEY_POWER: u16 = 116;
 pub const PAGES: usize = 3;
 /// Seconds between two redraws of a page.
 const REFRESH: f64 = 1.0;
-/// Seconds between two redraws of its processor gauges alone.
-const GAUGE_REFRESH: f64 = 0.1;
-/// Seconds between two frames of the live page.
+/// Seconds between two animation frames.
 const FRAME: f64 = 1.0 / 30.0;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
@@ -219,17 +216,9 @@ impl Ui {
         }
     }
 
-    /// Whether processor gauges are visible and moving.
+    /// Whether a page is visible and animated.
     fn live_gauges(&self) -> bool {
         self.screen_on && self.has_frame && self.menu.is_none() && self.dragging.is_none()
-    }
-
-    fn gauge_refresh(&self) -> f64 {
-        if self.page == PULSE_PAGE {
-            FRAME
-        } else {
-            GAUGE_REFRESH
-        }
     }
 
     /// The page before (`-1`) or after (`1`) the current one.
@@ -259,9 +248,7 @@ impl Ui {
         }
         if self.live_gauges() {
             // Counted from the last redraw, so that drawing does not slow it down.
-            timeout = timeout
-                .min(self.last_gauges + self.gauge_refresh() - now)
-                .max(0.002);
+            timeout = timeout.min(self.last_gauges + FRAME - now).max(0.002);
         }
         timeout
     }
@@ -405,7 +392,7 @@ impl Ui {
             self.has_frame = true;
             (self.last_render, self.last_gauges) = (now, now);
             Redraw::Page
-        } else if self.live_gauges() && now - self.last_gauges >= self.gauge_refresh() - 0.004 {
+        } else if self.live_gauges() && now - self.last_gauges >= FRAME - 0.004 {
             self.last_gauges = now;
             Redraw::Gauges
         } else {
@@ -481,25 +468,25 @@ mod tests {
     }
 
     #[test]
-    fn gauges_move_ten_times_a_second_on_both_pages() {
+    fn every_page_runs_at_thirty_frames() {
         let mut ui = awake();
-        for (start, page) in [(101.0, 0), (105.0, 1)] {
-            if page == 1 {
-                press(&mut ui, KEY_VOLUMEDOWN, 104.0);
+        for page in 0..PAGES {
+            let start = 103.0 + 3.0 * page as f64;
+            if page > 0 {
+                press(&mut ui, KEY_VOLUMEDOWN, start - 1.5);
             }
             assert_eq!(redraw_at(&mut ui, start), Redraw::Page);
-            assert!((ui.timeout(start + 0.04, 60.0) - 0.06).abs() < 1e-9);
-            let redraws: Vec<Redraw> = (1..=20)
-                .map(|i| redraw_at(&mut ui, start + f64::from(i) * 0.1))
-                .collect();
-            assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Page).count(), 2);
-            assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Gauges).count(), 18);
+            assert!((ui.timeout(start, 60.0) - FRAME).abs() < 1e-9);
+            let frames = (1..=28)
+                .filter(|&i| redraw_at(&mut ui, start + f64::from(i) * 0.0334) == Redraw::Gauges)
+                .count();
+            assert_eq!(frames, 28);
         }
         // Not under the power menu.
-        ui.event(EV_ABS, ABS_MT_TRACKING_ID, -1, 108.0);
+        ui.event(EV_ABS, ABS_MT_TRACKING_ID, -1, 112.0);
         ui.gesture(Gesture::Tap(652.0, 1500.0));
-        ui.step(108.0);
-        assert!(ui.timeout(108.0, 60.0) > GAUGE_REFRESH);
+        ui.step(112.0);
+        assert!(ui.timeout(112.0, 60.0) > 0.5);
     }
 
     #[test]
@@ -520,18 +507,6 @@ mod tests {
                 "{action:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_live_page_runs_at_thirty_frames() {
-        let mut ui = awake();
-        press(&mut ui, KEY_VOLUMEUP, 101.0);
-        assert_eq!(redraw_at(&mut ui, 103.0), Redraw::Page);
-        assert!((ui.timeout(103.0, 60.0) - FRAME).abs() < 1e-9);
-        let frames = (1..=28)
-            .filter(|&i| redraw_at(&mut ui, 103.0 + f64::from(i) * 0.0334) == Redraw::Gauges)
-            .count();
-        assert_eq!(frames, 28);
     }
 
     #[test]
@@ -619,7 +594,7 @@ mod tests {
         ui.step(100.0);
         // The next wake-up is in time for the long press.
         ui.step(102.45);
-        assert!((ui.timeout(102.45, 60.0) - 0.05).abs() < 1e-9);
+        assert!(ui.timeout(102.45, 60.0) <= 0.05 + 1e-9);
         assert_eq!(ui.step(102.5), Action::Menu { selected: CANCEL });
         ui.event(EV_KEY, KEY_POWER, 0, 103.0);
         assert_eq!(ui.step(103.0), Action::Menu { selected: CANCEL });

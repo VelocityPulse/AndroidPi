@@ -1,20 +1,19 @@
 //! User-facing text. The device screens of this project are in English.
 
 pub const BATTERY: &str = "Battery";
-pub const NETWORK: &str = "Network";
-pub const SYSTEM: &str = "System";
-pub const SERVICES: &str = "Services";
+pub const NETWORK: &str = "NETWORK";
+pub const SERVICES: &str = "SERVICES";
 pub const CHARGING: &str = "Charging";
 pub const DISCHARGING: &str = "On battery";
 pub const PAUSED: &str = "Charging paused";
 pub const FULL: &str = "Full";
 pub const NO_WIFI: &str = "Wi-Fi not connected";
-pub const TEMPERATURES: &str = "Temperatures";
 pub const BIG_CORES: &str = "Big cores";
 pub const LITTLE_CORES: &str = "Little cores";
 pub const GPU: &str = "GPU";
 pub const MEMORY: &str = "Memory";
-pub const HISTORY: &str = "Last 6 hours";
+pub const PROCESSOR: &str = "Processor";
+pub const HISTORY: &str = "LAST 6 HOURS";
 pub const HINT: &str = "Swipe: page · Long press: power";
 pub const POWER_MENU: &str = "Power";
 pub const POWER_MENU_HELP: &str = "Tap a choice, or volume then power";
@@ -26,8 +25,11 @@ pub const REBOOT_NOW: &str = "Rebooting…";
 pub const REBOOT_WAIT: &str = "The server will be back in about 4 minutes";
 pub const POWEROFF_WAIT: &str = "Hold power to turn it back on";
 pub const PROCESSES: &str = "Processes";
-pub const CORES: &str = "Cores";
-pub const MEMORY_SWAP: &str = "Memory and swap";
+pub const CORES: &str = "CORES";
+pub const CORES_LEGEND: &str = "columns: load · under: GHz";
+pub const LOAD_AND_HEAT: &str = "PROCESSOR AND HEAT · 6 H";
+pub const LAST_MINUTES: &str = "last 5 min";
+pub const REACTOR_LEGEND: &str = "bars: load · around: GHz";
 pub const SWAP: &str = "Swap";
 pub const SWAP_OFF: &str = "off";
 pub const COL_PID: &str = "PID";
@@ -62,11 +64,11 @@ pub const MONTHS: [&str; 12] = [
 ];
 
 pub fn charge_range(low: i64, high: i64) -> String {
-    format!("Range {low}–{high}%")
+    format!("kept at {low}–{high}%")
 }
 
-pub fn cpu(cpus: usize) -> String {
-    format!("Processor ({cpus} cores)")
+pub fn cores(cpus: usize) -> String {
+    format!("{cpus} cores")
 }
 
 pub fn disk(mount: &str) -> String {
@@ -81,10 +83,6 @@ pub fn free(free: &str) -> String {
     format!("{free} free")
 }
 
-pub fn updated(time: &str) -> String {
-    format!("Updated at {time}")
-}
-
 pub fn sleep_soon(seconds: u64) -> String {
     format!("Sleep in {seconds} s · tap to stay awake")
 }
@@ -95,9 +93,9 @@ pub fn tasks(total: usize, running: usize) -> String {
 
 pub const PULSE: &str = "Pulse";
 pub const LOAD: &str = "LOAD";
-pub const CPU_GRAPH: &str = "PROCESSOR · LAST 30 S";
-pub const NET_GRAPH: &str = "NETWORK · 30 S";
-pub const BATTERY_TILE: &str = "BATTERY";
+pub const CPU_GRAPH: &str = "PROCESSOR · LAST 5 MIN";
+pub const NET_GRAPH: &str = "NETWORK · 5 MIN";
+pub const BATTERY_TITLE: &str = "BATTERY";
 pub const INTERRUPTS: &str = "IRQ / s";
 pub const SWITCHES: &str = "SWITCH / s";
 pub const FLASH: &str = "FLASH / s";

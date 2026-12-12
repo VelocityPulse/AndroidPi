@@ -7,11 +7,13 @@ use crate::data::Battery;
 
 /// Seconds between two readings of the fast counters.
 pub const FAST_STEP: f64 = 0.1;
+/// Seconds between two points of the graphs, recorded even while the panel is off.
+pub const RECORD_STEP: f64 = 1.0;
 /// Seconds shown by the scrolling graphs.
-pub const SPAN: f64 = 30.0;
+pub const SPAN: f64 = 300.0;
 /// The graphs end this far in the past, so that there is always a reading on
 /// both sides of their right edge.
-pub const LAG: f64 = 0.15;
+pub const LAG: f64 = 1.0;
 /// Time constant of the gauges, in seconds.
 const EASE: f64 = 0.12;
 /// How fast a peak mark falls back, in full gauges per second.
@@ -35,15 +37,14 @@ pub struct Fast {
     pub cores: Vec<CoreReading>,
     /// Whole processor, 0 to 1.
     pub cpu: f64,
-    /// Bytes per second.
-    pub rx: f64,
-    pub tx: f64,
 }
 
 /// What is read once a second.
 #[derive(Clone, Debug)]
 pub struct Slow {
     pub clock: String,
+    /// Seconds within the minute, with decimals.
+    pub second: f64,
     pub uptime: String,
     pub battery: Battery,
     pub temps: Vec<(&'static str, Option<f64>)>,
@@ -65,11 +66,11 @@ pub struct Series {
 
 impl Series {
     pub fn push(&mut self, time: f64, value: f64) {
-        // A hole (the screen was off) would be drawn as a straight line.
+        // A long hole would be drawn as a straight line.
         if self
             .points
             .back()
-            .is_some_and(|&(last, _)| time - last > 1.0 || time < last)
+            .is_some_and(|&(last, _)| time - last > 5.0 || time < last)
         {
             self.points.clear();
         }
@@ -148,8 +149,8 @@ impl Gauge {
 pub struct CoreGauge {
     pub number: usize,
     pub usage: Gauge,
-    /// Frequency as a part of the highest one of that core.
-    pub speed: Gauge,
+    /// Frequency, megahertz.
+    pub mhz: u64,
     /// One of the fast cores.
     pub big: bool,
 }
@@ -162,6 +163,8 @@ pub struct Pulse {
     pub rx_series: Series,
     pub tx_series: Series,
     pub slow: Option<Slow>,
+    /// When `slow` was read.
+    slow_at: f64,
     /// Turns of the scanner ring, its speed follows the load.
     pub sweep: f64,
     /// Seconds of animation, for the waves.
@@ -170,7 +173,7 @@ pub struct Pulse {
 }
 
 impl Pulse {
-    pub fn push(&mut self, now: f64, fast: Fast) {
+    pub fn push(&mut self, fast: Fast) {
         let fastest = fast.cores.iter().map(|c| c.max_freq).max().unwrap_or(0);
         let slowest = fast.cores.iter().map(|c| c.max_freq).min().unwrap_or(0);
         let same = self.cores.len() == fast.cores.len()
@@ -186,20 +189,36 @@ impl Pulse {
                 .map(|c| CoreGauge {
                     number: c.number,
                     usage: Gauge::default(),
-                    speed: Gauge::default(),
+                    mhz: 0,
                     big: false,
                 })
                 .collect();
         }
         for (gauge, core) in self.cores.iter_mut().zip(&fast.cores) {
             gauge.usage.target = core.usage.clamp(0.0, 1.0);
-            gauge.speed.target = core.freq as f64 / core.max_freq.max(1) as f64;
+            gauge.mhz = core.freq;
             gauge.big = fastest > slowest && core.max_freq == fastest;
         }
         self.cpu.target = fast.cpu.clamp(0.0, 1.0);
-        self.cpu_series.push(now, self.cpu.target);
-        self.rx_series.push(now, fast.rx);
-        self.tx_series.push(now, fast.tx);
+    }
+
+    /// One point of the graphs: processor use (0 to 1) and bytes per second,
+    /// averaged since the previous one.
+    pub fn record(&mut self, now: f64, cpu: f64, rx: f64, tx: f64) {
+        self.cpu_series.push(now, cpu);
+        self.rx_series.push(now, rx);
+        self.tx_series.push(now, tx);
+    }
+
+    pub fn set_slow(&mut self, now: f64, slow: Slow) {
+        (self.slow, self.slow_at) = (Some(slow), now);
+    }
+
+    /// Seconds of the wall clock within the minute, at the frame being drawn.
+    pub fn second(&self) -> f64 {
+        self.slow.as_ref().map_or(0.0, |s| {
+            (s.second + (self.time_of_frame() - self.slow_at).max(0.0)) % 60.0
+        })
     }
 
     /// Instant of the last `advance`.
@@ -216,7 +235,6 @@ impl Pulse {
         };
         for core in &mut self.cores {
             core.usage.advance(dt);
-            core.speed.advance(dt);
         }
         self.cpu.advance(dt);
         let dt = dt.min(0.1);
@@ -224,9 +242,14 @@ impl Pulse {
         self.time += dt;
     }
 
-    /// Forget everything but the animation clock: the screen goes off.
+    /// The screen goes off: the gauges restart, the graphs go on.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            cpu_series: std::mem::take(&mut self.cpu_series),
+            rx_series: std::mem::take(&mut self.rx_series),
+            tx_series: std::mem::take(&mut self.tx_series),
+            ..Self::default()
+        };
     }
 }
 
@@ -244,18 +267,16 @@ mod tests {
         Fast {
             cores: vec![core(0, 1690), core(6, 2184)],
             cpu: usage,
-            rx: 10.0,
-            tx: 0.0,
         }
     }
 
     #[test]
     fn gauges_ease_and_peaks_hold_then_fall() {
         let mut pulse = Pulse::default();
-        pulse.push(0.0, fast(1.0));
+        pulse.push(fast(1.0));
         pulse.advance(0.0);
         assert!(pulse.cpu.shown > 0.99);
-        pulse.push(0.1, fast(0.0));
+        pulse.push(fast(0.0));
         pulse.advance(0.1);
         assert!((0.3..0.6).contains(&pulse.cpu.shown));
         assert!(pulse.cpu.peak > 0.99);
@@ -265,7 +286,11 @@ mod tests {
         assert!(pulse.cpu.shown < 0.01);
         assert!((0.6..0.9).contains(&pulse.cpu.peak));
         assert_eq!(pulse.cores.iter().filter(|c| c.big).count(), 1);
-        assert!((pulse.cores[1].speed.shown - 0.5).abs() < 1e-3);
+        assert_eq!(pulse.cores[1].mhz, 1092);
+        pulse.record(2.0, 0.5, 1.0, 2.0);
+        pulse.clear();
+        assert!(pulse.cores.is_empty());
+        assert_eq!(pulse.cpu_series.max(), 0.5);
     }
 
     #[test]
@@ -281,9 +306,10 @@ mod tests {
         assert_eq!(series.mean_since(99.0), 0.5);
         assert_eq!(series.mean_since(100.2), 0.75);
         assert_eq!(series.mean_since(200.0), 0.0);
-        for i in 0..500 {
+        for i in 0..5000 {
             series.push(100.0 + f64::from(i) * 0.1, 0.0);
         }
-        assert!(series.points.len() < 320);
+        assert!(series.points.len() < 3100);
+        assert!(series.points.front().is_some_and(|p| p.0 > 250.0));
     }
 }

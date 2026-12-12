@@ -6,30 +6,20 @@ use crate::canvas::{Anchor, Canvas, Rect, Style};
 use crate::data::ChargeState;
 use crate::format::human_bytes;
 use crate::history::History;
-use crate::painter::{PULSE_PAGE, Painter, TOP};
+use crate::painter::{PAD, PULSE_PAGE, Painter, Part, TOP, heat_colour};
 use crate::pulse::{LAG, Pulse, SPAN, Slow};
 use crate::raster::{self, Reactor, Sector};
 use crate::text;
 use crate::theme::*;
 
 const CENTER_Y: f32 = TOP + 444.0;
-/// Radius of the circle of core numbers.
+/// Radius of the circle of core speeds.
 const NUMBERS: f32 = 316.0;
-const PAD: f32 = 18.0;
 
 const CPU_CARD: (f32, f32) = (TOP + 790.0, TOP + 974.0);
 const NET_CARD: (f32, f32) = (TOP + 986.0, TOP + 1140.0);
 const TILES: (f32, f32) = (TOP + 1152.0, TOP + 1292.0);
 const HEAT_CARD: (f32, f32) = (TOP + 1304.0, TOP + 1382.0);
-
-/// What a frame redraws besides the reactor: the graphs and the battery take
-/// turns, they move slowly enough for fifteen frames a second.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Graphs,
-    Battery,
-    All,
-}
 
 fn graph_boxes(width: f32) -> [Rect; 2] {
     let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
@@ -63,26 +53,6 @@ fn rate(value: f64) -> String {
     format!("{}/s", human_bytes(value))
 }
 
-fn heat_colour(temperature: f64) -> Rgb {
-    // From cool blue through green and amber to red.
-    const STOPS: [(f64, Rgb); 4] = [(25.0, ACCENT), (38.0, OK), (55.0, WARN), (75.0, BAD)];
-    let mut below = STOPS[0];
-    for stop in STOPS {
-        if temperature < stop.0 {
-            let part = ((temperature - below.0) / (stop.0 - below.0).max(1.0)).clamp(0.0, 1.0);
-            let channel =
-                |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * part) as u8;
-            return Rgb(
-                channel(below.1.0, stop.1.0),
-                channel(below.1.1, stop.1.1),
-                channel(below.1.2, stop.1.2),
-            );
-        }
-        below = stop;
-    }
-    below.1
-}
-
 impl Painter {
     /// The whole live page.
     pub fn pulse(&mut self, c: &mut Canvas, pulse: &Pulse, info: &PulseInfo) {
@@ -96,19 +66,19 @@ impl Painter {
             self.text_right(c, right, TOP + 76.0, &up, Style::Small, DIM);
         }
 
-        self.core_numbers(c, pulse);
+        self.core_speeds(c, pulse);
         if let Some(slow) = &pulse.slow {
             self.corners(c, pulse, slow);
         }
 
         let mut y = CPU_CARD.0;
-        self.panel(c, CPU_CARD, MARGIN, width - MARGIN);
+        self.panel(c, CPU_CARD);
         self.text(c, left + 10.0, y + PAD, text::CPU_GRAPH, Style::Small, DIM);
         let peak = text::peak(&format!("{:.0}%", 100.0 * pulse.cpu_series.max()));
         self.text_right(c, right - 10.0, y + PAD, &peak, Style::Small, ACCENT);
 
         y = NET_CARD.0;
-        self.panel(c, NET_CARD, MARGIN, width - MARGIN);
+        self.panel(c, NET_CARD);
         self.text(c, left + 10.0, y + PAD, text::NET_GRAPH, Style::Small, DIM);
         let latest = |series: &crate::pulse::Series, now: f64| series.mean_since(now - 2.0);
         let now = pulse.time_of_frame();
@@ -145,7 +115,7 @@ impl Painter {
             .map(|core| Sector {
                 usage: core.usage.shown,
                 peak: core.usage.peak,
-                speed: core.speed.shown,
+
                 big: core.big,
             })
             .collect();
@@ -167,7 +137,7 @@ impl Painter {
         }
 
         let mut drawn = Reactor::bounds(cx, CENTER_Y).to_vec();
-        if part != Part::Battery {
+        if part != Part::Liquid {
             self.graphs(c, pulse);
             drawn.extend(graph_boxes(width));
         }
@@ -178,25 +148,19 @@ impl Painter {
         drawn
     }
 
-    /// Drop what only speeds the drawing up.
-    pub fn release(&mut self) {
-        self.reactor = None;
-    }
-
-    fn panel(&mut self, c: &mut Canvas, (y0, y1): (f32, f32), x0: f32, x1: f32) {
-        c.rounded_rect(Rect::new(x0, y0, x1, y1), RADIUS, CARD);
-    }
-
-    fn core_numbers(&mut self, c: &mut Canvas, pulse: &Pulse) {
+    /// The speed of each core around its sector, and what the reactor shows.
+    fn core_speeds(&mut self, c: &mut Canvas, pulse: &Pulse) {
         let cx = (c.width() / 2) as f32;
         let sector = TAU / pulse.cores.len().max(1) as f32;
         for (i, core) in pulse.cores.iter().enumerate() {
             let angle = (i as f32 + 0.5) * sector;
             let (x, y) = (cx + NUMBERS * angle.sin(), CENTER_Y - NUMBERS * angle.cos());
             let colour = if core.big { BIG_HIGH } else { LITTLE_HIGH };
-            let number = core.number.to_string();
-            self.text_center(c, x, y, &number, Style::MonoBold, colour);
+            let speed = format!("{:.1}G", core.mhz as f64 / 1000.0);
+            self.text_center(c, x, y, &speed, Style::MonoBold, colour);
         }
+        let legend = text::REACTOR_LEGEND;
+        self.text_center(c, cx, CENTER_Y + 330.0, legend, Style::Small, DIM);
     }
 
     /// Small figures in the corners left free by the reactor.
@@ -295,9 +259,9 @@ impl Painter {
             ChargeState::Discharging => WARN,
         };
         let level = b.capacity as f64 / 100.0;
-        raster::liquid(c, rect, RADIUS, level, colour, pulse.time);
+        raster::liquid(c, rect, RADIUS, level, colour, pulse.time, (BG, CARD));
         let (x, y) = (rect.x0 + PAD + 4.0, rect.y0 + PAD);
-        self.text(c, x, y, text::BATTERY_TILE, Style::Small, FG);
+        self.text(c, x, y, text::BATTERY_TITLE, Style::Small, FG);
         self.text(c, x, y + 28.0, &format!("{}%", b.capacity), Style::Big, FG);
         let watts = b.voltage * b.current.unsigned_abs() as f64 / 1000.0;
         let flow = if b.current < 0 {
@@ -356,7 +320,7 @@ impl Painter {
         let width = c.width() as f32;
         let (x0, x1) = (MARGIN + PAD, width - MARGIN - PAD);
         let y = HEAT_CARD.0;
-        self.panel(c, HEAT_CARD, MARGIN, width - MARGIN);
+        self.panel(c, HEAT_CARD);
         self.text(c, x0, y + 12.0, text::HEAT_STRIP, Style::Small, DIM);
         let values = &history.cpu_temp;
         let (min, max) = values

@@ -33,8 +33,10 @@ impl Rect {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Style {
+    Huge,
     Clock,
     Big,
+    Medium,
     Value,
     Text,
     Small,
@@ -46,7 +48,9 @@ impl Style {
     /// (index in `Fonts::faces`, em size in pixels).
     fn face(self) -> (usize, f32) {
         match self {
+            Style::Huge => (1, 140.0),
             Style::Clock => (1, 104.0),
+            Style::Medium => (1, 34.0),
             Style::Big => (1, 60.0),
             Style::Value => (1, 28.0),
             Style::Text => (0, 26.0),

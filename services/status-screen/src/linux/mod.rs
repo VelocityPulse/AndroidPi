@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 
 use status_screen::canvas::{Canvas, Fonts, Rect};
 use status_screen::config::Config;
-use status_screen::painter::{PULSE_PAGE, Painter};
+use status_screen::painter::{PROCESSES_PAGE, PULSE_PAGE, Painter, Part, STATUS_PAGE};
 use status_screen::pulse::Pulse;
-use status_screen::pulse_page::{Part, PulseInfo};
+use status_screen::pulse_page::PulseInfo;
 use status_screen::text;
 use status_screen::ui::{Action, Choice, Redraw, Ui};
 
@@ -137,21 +137,27 @@ impl Daemon {
         self.start.elapsed().as_secs_f64()
     }
 
+    /// Gauges of the page shown, read while the panel is on.
     fn sample(&mut self) {
         let now = self.now();
         self.sampler.sample(now, &mut self.pulse, &self.monitor);
     }
 
     fn render(&mut self, page: usize, target: &mut Canvas) {
+        self.sample();
         let now = self.now();
+        self.pulse.advance(now);
         match page {
-            0 => {
+            STATUS_PAGE => {
                 let status = self.monitor.collect(now);
-                self.painter.status(target, &status, &self.monitor.history);
+                self.painter
+                    .status(target, &status, &self.monitor.history, &self.pulse);
             }
-            PULSE_PAGE => {
-                self.sample();
-                self.pulse.advance(self.now());
+            PROCESSES_PAGE => {
+                let table = self.processes.collect(now);
+                self.painter.processes(target, &table, &self.pulse);
+            }
+            _ => {
                 let info = PulseInfo {
                     history: &self.monitor.history,
                     frame_cost: self.live.cost,
@@ -159,35 +165,20 @@ impl Daemon {
                 };
                 self.painter.pulse(target, &self.pulse, &info);
             }
-            _ => {
-                let table = self.processes.collect(now);
-                self.painter.processes(target, &table);
-            }
         }
     }
 
-    fn render_gauges(&mut self, page: usize, target: &mut Canvas) {
+    /// One animation frame of `page`.
+    fn animate_gauges(&mut self, page: usize, target: &mut Canvas) {
         let now = self.now();
-        match page {
-            0 => {
-                let cpu = self.monitor.cpu(now);
-                self.painter.cpu(target, Monitor::cpus(), cpu);
-            }
-            PULSE_PAGE => {
-                self.pulse.advance(now);
-                self.live.count = self.live.count.wrapping_add(1);
-                let part = if self.live.count.is_multiple_of(2) {
-                    Part::Graphs
-                } else {
-                    Part::Battery
-                };
-                self.live.drawn = self.painter.pulse_frame(target, &self.pulse, part);
-            }
-            _ => {
-                let cores = self.processes.cores(now);
-                self.painter.cores(target, &cores);
-            }
-        }
+        self.pulse.advance(now);
+        self.live.count = self.live.count.wrapping_add(1);
+        let part = if self.live.count.is_multiple_of(2) {
+            Part::Graphs
+        } else {
+            Part::Liquid
+        };
+        self.live.drawn = self.painter.frame(target, page, &self.pulse, part);
     }
 
     /// Move the pages from `from` to `to` pixels away from their place, slowing
@@ -216,7 +207,7 @@ impl Daemon {
             self.buffers = None;
             self.painter.release();
             self.pulse.clear();
-            self.sampler = Sampler::default();
+            self.sampler.sleep();
         }
         if matches!(action, Action::Idle | Action::Sleep) {
             return Ok(());
@@ -292,10 +283,10 @@ impl Daemon {
                 let start = self.now();
                 match redraw {
                     Redraw::Nothing => {}
-                    Redraw::Gauges => self.render_gauges(page, &mut b.frame),
+                    Redraw::Gauges => self.animate_gauges(page, &mut b.frame),
                     Redraw::Page => self.render(page, &mut b.frame),
                 }
-                let live = page == PULSE_PAGE && menu.is_none();
+                let live = menu.is_none();
                 let plain = remaining > self.config.dim_before;
                 if live && plain && redraw == Redraw::Gauges && self.live.clean {
                     // Thirty times a second: only what moves goes to the screen.
@@ -331,7 +322,8 @@ impl Daemon {
         if self.processes.needs_warm_up(self.now()) {
             self.processes.collect(self.now());
         }
-        for _ in 0..15 {
+        for _ in 0..25 {
+            self.sampler.record(self.now(), &mut self.pulse);
             self.sample();
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -406,7 +398,12 @@ pub fn run() -> io::Result<()> {
     loop {
         let now = daemon.now();
         daemon.monitor.sample_history(now);
-        let timeout = ui.timeout(now, daemon.monitor.until_next_sample(now));
+        daemon.sampler.record(now, &mut daemon.pulse);
+        let wait = daemon
+            .monitor
+            .until_next_sample(now)
+            .min(daemon.sampler.until_next_record(now));
+        let timeout = ui.timeout(now, wait);
         polled.iter_mut().for_each(|p| p.revents = 0);
         // An interrupted poll (signal) simply starts the next iteration early.
         unsafe {
@@ -478,7 +475,6 @@ mod tests {
         processes.collect(1.0);
         let table = processes.collect(2.0);
         assert!(table.total >= table.processes.len());
-        assert!(!table.cores.is_empty());
         assert!(
             table
                 .processes
@@ -492,11 +488,14 @@ mod tests {
     fn samples_the_live_page() {
         let monitor = Monitor::new(Vec::new());
         let (mut sampler, mut pulse) = (Sampler::default(), Pulse::default());
-        for i in 0..8 {
-            sampler.sample(f64::from(i) * 0.1, &mut pulse, &monitor);
+        for i in 0..24 {
+            let now = f64::from(i) * 0.1;
+            sampler.record(now, &mut pulse);
+            sampler.sample(now, &mut pulse, &monitor);
             std::thread::sleep(Duration::from_millis(100));
         }
-        pulse.advance(0.8);
+        pulse.advance(2.4);
+        assert!(!pulse.cpu_series.resample(1.0, 2.0, 2)[1].is_none());
         assert!(!pulse.cores.is_empty());
         let slow = pulse.slow.unwrap();
         assert!(slow.tasks > 0);
