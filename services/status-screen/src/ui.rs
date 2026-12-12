@@ -10,8 +10,13 @@ pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
 
 pub const PAGES: usize = 2;
-/// Seconds between two redraws while awake.
-const REFRESH: f64 = 0.5;
+const PROCESSES_PAGE: usize = 1;
+/// Seconds between two redraws of the status page.
+const STATUS_REFRESH: f64 = 0.5;
+/// Seconds between two redraws of the process page.
+const PROCESSES_REFRESH: f64 = 1.0;
+/// Seconds between two redraws of its core gauges alone.
+const CORES_REFRESH: f64 = 0.1;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
 /// The power menu closes itself after this idle time.
@@ -65,14 +70,23 @@ pub enum Action {
         direction: i8,
         remaining: f64,
     },
-    /// Show the current page. `render` asks for fresh data, `menu` keeps the
-    /// menu on top of it.
+    /// Show the current page, `menu` keeps the menu on top of it.
     Show {
         page: usize,
-        render: bool,
+        redraw: Redraw,
         menu: Option<usize>,
         remaining: f64,
     },
+}
+
+/// How much of the page needs fresh data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Redraw {
+    /// Only the sleep countdown changed.
+    Nothing,
+    /// The core gauges of the process page.
+    Cores,
+    Page,
 }
 
 /// What happened since the last step.
@@ -95,6 +109,7 @@ pub struct Ui {
     has_frame: bool,
     deadline: f64,
     last_render: f64,
+    last_cores: f64,
     /// Time the power button went down, while held.
     power_down_at: Option<f64>,
     long_fired: bool,
@@ -118,6 +133,7 @@ impl Ui {
             has_frame: false,
             deadline: 0.0,
             last_render: 0.0,
+            last_cores: 0.0,
             power_down_at: None,
             long_fired: false,
             woke_by_press: false,
@@ -177,6 +193,19 @@ impl Ui {
         }
     }
 
+    fn refresh(&self) -> f64 {
+        if self.page == PROCESSES_PAGE {
+            PROCESSES_REFRESH
+        } else {
+            STATUS_REFRESH
+        }
+    }
+
+    /// Whether core gauges are visible and moving.
+    fn live_cores(&self) -> bool {
+        self.screen_on && self.has_frame && self.page == PROCESSES_PAGE && self.menu.is_none()
+    }
+
     /// How long the caller may wait for input, in seconds.
     pub fn timeout(&self, now: f64, until_next_sample: f64) -> f64 {
         let mut timeout = if self.screen_on {
@@ -184,9 +213,9 @@ impl Ui {
             // Wake up for the next redraw, the dim threshold and the deadline;
             // the countdown needs at least one redraw per second.
             let step = if remaining <= self.dim_before {
-                REFRESH.min(1.0)
+                self.refresh().min(1.0)
             } else {
-                REFRESH.min(remaining - self.dim_before)
+                self.refresh().min(remaining - self.dim_before)
             };
             step.min(remaining).max(0.05)
         } else {
@@ -196,6 +225,12 @@ impl Ui {
             && !self.long_fired
         {
             timeout = timeout.min(LONG_PRESS - (now - down)).max(0.05);
+        }
+        if self.live_cores() {
+            // Counted from the last redraw, so that drawing does not slow it down.
+            timeout = timeout
+                .min(self.last_cores + CORES_REFRESH - now)
+                .max(0.005);
         }
         timeout
     }
@@ -289,22 +324,29 @@ impl Ui {
         if events.turn != 0 && self.has_frame {
             let offset = if events.turn < 0 { 1 } else { PAGES - 1 };
             self.page = (self.page + offset) % PAGES;
+            // The new page is rendered by the slide itself.
+            (self.last_render, self.last_cores) = (now, now);
             return Action::Turn {
                 page: self.page,
                 direction: events.turn,
                 remaining,
             };
         }
-        // Redraw the data every REFRESH seconds; in between (countdown ticks)
+        // Redraw the data at the pace of the page; in between (countdown ticks)
         // only the overlay changes.
-        let render = !self.has_frame || now - self.last_render >= REFRESH - 0.05;
-        if render {
+        let redraw = if !self.has_frame || now - self.last_render >= self.refresh() - 0.05 {
             self.has_frame = true;
-            self.last_render = now;
-        }
+            (self.last_render, self.last_cores) = (now, now);
+            Redraw::Page
+        } else if self.live_cores() && now - self.last_cores >= CORES_REFRESH - 0.005 {
+            self.last_cores = now;
+            Redraw::Cores
+        } else {
+            Redraw::Nothing
+        };
         Action::Show {
             page: self.page,
-            render,
+            redraw,
             menu: self.menu,
             remaining,
         }
@@ -339,7 +381,13 @@ mod tests {
         let mut ui = awake();
         assert!(!ui.dimmed(110.0));
         assert!(ui.dimmed(120.0));
-        assert!(matches!(ui.step(129.0), Action::Show { render: true, .. }));
+        assert!(matches!(
+            ui.step(129.0),
+            Action::Show {
+                redraw: Redraw::Page,
+                ..
+            }
+        ));
         assert_eq!(ui.step(130.0), Action::Sleep);
         assert!(!ui.screen_on());
         assert_eq!(ui.step(131.0), Action::Idle);
@@ -351,18 +399,37 @@ mod tests {
         assert_eq!(press(&mut ui, KEY_POWER, 105.0), Action::Sleep);
     }
 
-    #[test]
-    fn countdown_ticks_do_not_reload_data() {
-        let mut ui = awake();
-        assert!(matches!(ui.step(100.2), Action::Show { render: false, .. }));
-        assert!(matches!(ui.step(100.7), Action::Show { render: true, .. }));
+    fn redraw_at(ui: &mut Ui, now: f64) -> Redraw {
+        match ui.step(now) {
+            Action::Show { redraw, .. } => redraw,
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
-    fn redraw_rate_holds_while_dimming() {
-        let ui = awake();
-        assert_eq!(ui.timeout(105.0, 60.0), REFRESH);
-        assert_eq!(ui.timeout(125.0, 60.0), REFRESH);
+    fn countdown_ticks_do_not_reload_data() {
+        let mut ui = awake();
+        assert_eq!(redraw_at(&mut ui, 100.2), Redraw::Nothing);
+        assert_eq!(redraw_at(&mut ui, 100.5), Redraw::Page);
+        assert_eq!(ui.timeout(105.0, 60.0), STATUS_REFRESH);
+        assert_eq!(ui.timeout(125.0, 60.0), STATUS_REFRESH);
+    }
+
+    #[test]
+    fn process_page_has_fast_core_gauges() {
+        let mut ui = awake();
+        press(&mut ui, KEY_VOLUMEDOWN, 101.0);
+        assert!((ui.timeout(101.14, 60.0) - 0.06).abs() < 1e-9);
+        let redraws: Vec<Redraw> = (1..=20)
+            .map(|i| redraw_at(&mut ui, 101.1 + f64::from(i) * 0.1))
+            .collect();
+        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Page).count(), 2);
+        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Cores).count(), 18);
+        // Not under the power menu.
+        ui.event(EV_ABS, 0x39, -1, 104.0);
+        ui.gesture(Gesture::Tap(652.0, 1500.0));
+        ui.step(104.0);
+        assert!(ui.timeout(104.0, 60.0) > CORES_REFRESH);
     }
 
     #[test]

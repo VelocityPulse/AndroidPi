@@ -6,6 +6,7 @@
 
 pub mod canvas;
 pub mod config;
+pub mod cores;
 pub mod data;
 pub mod format;
 pub mod gesture;

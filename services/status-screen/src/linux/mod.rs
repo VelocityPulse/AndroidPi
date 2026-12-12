@@ -16,7 +16,7 @@ use status_screen::canvas::{Canvas, Fonts};
 use status_screen::config::Config;
 use status_screen::painter::Painter;
 use status_screen::text;
-use status_screen::ui::{Action, Choice, Ui};
+use status_screen::ui::{Action, Choice, Redraw, Ui};
 
 use self::monitor::Monitor;
 use self::processes::Processes;
@@ -152,12 +152,17 @@ impl Daemon {
             }
             Action::Show {
                 page,
-                render,
+                redraw,
                 menu,
                 remaining,
             } => {
-                if render {
-                    self.render(page, &mut b.frame);
+                match redraw {
+                    Redraw::Nothing => {}
+                    Redraw::Cores => {
+                        let cores = self.processes.cores(self.now());
+                        self.painter.cores(&mut b.frame, &cores);
+                    }
+                    Redraw::Page => self.render(page, &mut b.frame),
                 }
                 match menu {
                     Some(selected) => self.painter.power_menu(&mut b.output, &b.frame, selected),

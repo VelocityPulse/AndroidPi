@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
+use status_screen::cores::CoreWindow;
 use status_screen::data::{Core, Process, ProcessTable};
-use status_screen::parse::{self, CpuTicks};
+use status_screen::parse;
 
 use super::sys;
 
@@ -19,7 +20,7 @@ struct Sample {
 
 #[derive(Default)]
 pub struct Processes {
-    last_cores: HashMap<usize, CpuTicks>,
+    core_window: CoreWindow,
     last_ticks: HashMap<u32, u64>,
     last_time: Option<f64>,
     users: HashMap<u32, String>,
@@ -35,12 +36,13 @@ impl Processes {
         self.last_time.is_none_or(|then| now - then > 10.0)
     }
 
-    fn cores(&mut self, stat: &str) -> Vec<Core> {
-        parse::core_cpus(stat)
+    /// Core gauges alone, cheap enough to be read ten times a second.
+    pub fn cores(&mut self, now: f64) -> Vec<Core> {
+        let ticks = parse::core_cpus(&sys::read("/proc/stat"));
+        self.core_window
+            .push(now, ticks)
             .into_iter()
-            .map(|(number, ticks)| {
-                let previous = self.last_cores.insert(number, ticks);
-                let usage = previous.and_then(|p| ticks.busy_since(p)).unwrap_or(0.0);
+            .map(|(number, usage)| {
                 let khz = sys::read_int(&format!(
                     "/sys/devices/system/cpu/cpu{number}/cpufreq/scaling_cur_freq"
                 ));
@@ -142,7 +144,7 @@ impl Processes {
                 "{:02}:{:02}:{:02}",
                 local.tm_hour, local.tm_min, local.tm_sec
             ),
-            cores: self.cores(&sys::read("/proc/stat")),
+            cores: self.cores(now),
             mem_used: value("MemTotal").saturating_sub(value("MemAvailable")),
             mem_total: value("MemTotal"),
             swap_used: value("SwapTotal").saturating_sub(value("SwapFree")),

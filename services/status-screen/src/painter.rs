@@ -4,12 +4,15 @@ use std::collections::VecDeque;
 
 use crate::canvas::{Anchor, Canvas, Fonts, Rect, Style};
 use crate::config::Config;
-use crate::data::{ChargeState, ProcessTable, Status};
+use crate::data::{ChargeState, Core, ProcessTable, Status};
 use crate::format::human_bytes;
 use crate::history::{self, History};
 use crate::text;
 use crate::theme::*;
 use crate::ui::{Choice, PAGES, menu_boxes, power_icon_box};
+
+/// Top of the first card of the process page.
+const CORES_TOP: f32 = 140.0;
 
 pub struct Painter {
     fonts: Fonts,
@@ -456,6 +459,36 @@ impl Painter {
         kept
     }
 
+    /// Per-core gauges, two columns. Returns the height of the card.
+    fn cores_card(&mut self, c: &mut Canvas, y: f32, cores: &[Core]) -> f32 {
+        let rows = cores.len().div_ceil(2);
+        let height = 40.0 + CARD_PAD + rows as f32 * 44.0 + 4.0;
+        let (x0, x1, cy) = self.card(c, y, height, text::CORES, None);
+        let column = (x1 - x0 - 30.0) / 2.0;
+        for (i, core) in cores.iter().enumerate() {
+            let cx = x0 + (i / rows) as f32 * (column + 30.0);
+            let ry = cy + (i % rows) as f32 * 44.0;
+            self.text(c, cx, ry, &core.number.to_string(), Style::MonoBold, DIM);
+            let gauge = Rect::new(cx + 26.0, ry + 6.0, cx + column - 120.0, ry + 20.0);
+            Self::bar(c, gauge, core.usage / 100.0, usage_colour(core.usage), None);
+            let label = if core.freq > 0 {
+                format!("{:3.0}% {:.1}G", core.usage, core.freq as f64 / 1000.0)
+            } else {
+                format!("{:3.0}%", core.usage)
+            };
+            self.text_right(c, cx + column, ry, &label, Style::Mono, FG);
+        }
+        height
+    }
+
+    /// Redraw the core gauges of a process page, leaving the rest as it is.
+    pub fn cores(&mut self, c: &mut Canvas, cores: &[Core]) {
+        let rows = cores.len().div_ceil(2);
+        let bottom = CORES_TOP + 40.0 + CARD_PAD + rows as f32 * 44.0 + 4.0;
+        c.rect(Rect::new(0.0, CORES_TOP, c.width() as f32, bottom), BG);
+        self.cores_card(c, CORES_TOP, cores);
+    }
+
     pub fn processes(&mut self, c: &mut Canvas, p: &ProcessTable) {
         c.clear(BG);
         let (width, screen_height) = (c.width() as f32, c.height() as f32);
@@ -470,27 +503,9 @@ impl Painter {
             Style::Small,
             DIM,
         );
-        let mut y = 140.0;
+        let mut y = CORES_TOP;
 
-        // Per-core gauges, two columns.
-        let rows = p.cores.len().div_ceil(2);
-        let height = 40.0 + CARD_PAD + rows as f32 * 44.0 + 4.0;
-        let (x0, x1, cy) = self.card(c, y, height, text::CORES, None);
-        let column = (x1 - x0 - 30.0) / 2.0;
-        for (i, core) in p.cores.iter().enumerate() {
-            let cx = x0 + (i / rows) as f32 * (column + 30.0);
-            let ry = cy + (i % rows) as f32 * 44.0;
-            self.text(c, cx, ry, &core.number.to_string(), Style::MonoBold, DIM);
-            let gauge = Rect::new(cx + 26.0, ry + 6.0, cx + column - 120.0, ry + 20.0);
-            Self::bar(c, gauge, core.usage / 100.0, usage_colour(core.usage), None);
-            let label = if core.freq > 0 {
-                format!("{:3.0}% {:.1}G", core.usage, core.freq as f64 / 1000.0)
-            } else {
-                format!("{:3.0}%", core.usage)
-            };
-            self.text_right(c, cx + column, ry, &label, Style::Mono, FG);
-        }
-        y += height + GAP;
+        y += self.cores_card(c, y, &p.cores) + GAP;
 
         // Memory and swap.
         let height = 40.0 + CARD_PAD + 2.0 * ROW - 6.0;
