@@ -61,7 +61,7 @@ built the same way.
 
 ## Differences from the Python version
 
-- The pages are redrawn every second instead of every 2 s.
+- The pages are redrawn every half second instead of every 2 s.
 - Text and shapes are anti-aliased; long commands are cut to the exact width.
 - `nmcli` is called at most every 10 s (at once when the address changes)
   instead of every 2 s, and the IP address is read without running `ip`.

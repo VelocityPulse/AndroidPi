@@ -11,7 +11,7 @@ pub const KEY_POWER: u16 = 116;
 
 pub const PAGES: usize = 2;
 /// Seconds between two redraws while awake.
-const REFRESH: f64 = 1.0;
+const REFRESH: f64 = 0.5;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
 /// The power menu closes itself after this idle time.
@@ -181,10 +181,10 @@ impl Ui {
     pub fn timeout(&self, now: f64, until_next_sample: f64) -> f64 {
         let mut timeout = if self.screen_on {
             let remaining = self.deadline - now;
-            // Wake up for the dim threshold, the deadline, and every second
-            // during the countdown.
+            // Wake up for the next redraw, the dim threshold and the deadline;
+            // the countdown needs at least one redraw per second.
             let step = if remaining <= self.dim_before {
-                1.0
+                REFRESH.min(1.0)
             } else {
                 REFRESH.min(remaining - self.dim_before)
             };
@@ -354,8 +354,15 @@ mod tests {
     #[test]
     fn countdown_ticks_do_not_reload_data() {
         let mut ui = awake();
-        assert!(matches!(ui.step(100.5), Action::Show { render: false, .. }));
-        assert!(matches!(ui.step(101.2), Action::Show { render: true, .. }));
+        assert!(matches!(ui.step(100.2), Action::Show { render: false, .. }));
+        assert!(matches!(ui.step(100.7), Action::Show { render: true, .. }));
+    }
+
+    #[test]
+    fn redraw_rate_holds_while_dimming() {
+        let ui = awake();
+        assert_eq!(ui.timeout(105.0, 60.0), REFRESH);
+        assert_eq!(ui.timeout(125.0, 60.0), REFRESH);
     }
 
     #[test]
