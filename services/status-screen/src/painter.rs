@@ -11,8 +11,17 @@ use crate::text;
 use crate::theme::*;
 use crate::ui::{Choice, PAGES, menu_boxes, power_icon_box};
 
+/// Height of the strip left empty at the top: the rounded corners and the notch
+/// of the panel hide what is drawn there.
+const TOP: f32 = 48.0;
 /// Top of the first card of the process page.
-const CORES_TOP: f32 = 140.0;
+const CORES_TOP: f32 = TOP + 140.0;
+// Status page: the header, then the cards, a bit closer together than elsewhere.
+const BATTERY_TOP: f32 = TOP + 214.0;
+const BATTERY_HEIGHT: f32 = 296.0;
+const NETWORK_HEIGHT: f32 = 190.0;
+const STATUS_GAP: f32 = 10.0;
+const SYSTEM_TOP: f32 = BATTERY_TOP + BATTERY_HEIGHT + NETWORK_HEIGHT + 2.0 * STATUS_GAP;
 
 pub struct Painter {
     fonts: Fonts,
@@ -167,6 +176,26 @@ impl Painter {
         );
     }
 
+    fn cpu_row(&mut self, c: &mut Canvas, row: (f32, f32, f32), label: &str, percent: f64) {
+        let colour = if percent < 70.0 {
+            OK
+        } else if percent < 90.0 {
+            WARN
+        } else {
+            BAD
+        };
+        let value = format!("{percent:.0}%");
+        self.metric(c, row, label, &value, percent / 100.0, colour);
+    }
+
+    /// Redraw the processor gauge of a status page, leaving the rest as it is.
+    pub fn cpu(&mut self, c: &mut Canvas, cpus: usize, percent: f64) {
+        let (x0, x1) = (MARGIN + CARD_PAD, c.width() as f32 - MARGIN - CARD_PAD);
+        let y = SYSTEM_TOP + CARD_PAD + 40.0;
+        c.rect(Rect::new(x0, y, x1, y + 52.0), CARD);
+        self.cpu_row(c, (x0, x1, y), &text::cpu(cpus), percent);
+    }
+
     fn signal_icon(c: &mut Canvas, x: f32, y: f32, level: f64) {
         for i in 0..4 {
             let height = 8.0 + i as f32 * 7.0;
@@ -186,11 +215,18 @@ impl Painter {
         let (left, right) = (MARGIN + 8.0, width - MARGIN - 8.0);
 
         // Header: clock, date, host.
-        self.text(c, left, 36.0, &s.time, Style::Clock, FG);
-        self.text_right(c, right, 58.0, &s.host, Style::Value, ACCENT);
-        self.text_right(c, right, 100.0, &text::up(&s.uptime), Style::Small, DIM);
-        self.text(c, left + 4.0, 166.0, &s.date, Style::Value, DIM);
-        let mut y = 226.0;
+        self.text(c, left, TOP + 36.0, &s.time, Style::Clock, FG);
+        self.text_right(c, right, TOP + 58.0, &s.host, Style::Value, ACCENT);
+        self.text_right(
+            c,
+            right,
+            TOP + 100.0,
+            &text::up(&s.uptime),
+            Style::Small,
+            DIM,
+        );
+        self.text(c, left + 4.0, TOP + 160.0, &s.date, Style::Value, DIM);
+        let mut y = BATTERY_TOP;
 
         // Battery card.
         let b = &s.battery;
@@ -200,7 +236,7 @@ impl Painter {
             ChargeState::Full => (text::FULL, OK),
             ChargeState::Discharging => (text::DISCHARGING, WARN),
         };
-        let (x0, x1, cy) = self.card(c, y, 296.0, text::BATTERY, Some((state, colour)));
+        let (x0, x1, cy) = self.card(c, y, BATTERY_HEIGHT, text::BATTERY, Some((state, colour)));
         let (low, high) = (self.config.charge_low, self.config.charge_high);
         self.text(c, x0, cy, &format!("{}%", b.capacity), Style::Big, FG);
         self.text_right(
@@ -229,11 +265,11 @@ impl Painter {
             Some(band),
         );
         self.text(c, x0, cy + 208.0, text::HISTORY, Style::Small, DIM);
-        y += 296.0 + GAP;
+        y += BATTERY_HEIGHT + STATUS_GAP;
 
         // Network card.
         let n = &s.network;
-        let (x0, x1, cy) = self.card(c, y, 190.0, text::NETWORK, None);
+        let (x0, x1, cy) = self.card(c, y, NETWORK_HEIGHT, text::NETWORK, None);
         if !n.ssid.is_empty() && !n.ip.is_empty() {
             Self::signal_icon(c, x1 - 44.0, cy - 14.0, n.signal);
             self.text(c, x0, cy, &n.ssid, Style::Value, FG);
@@ -243,29 +279,15 @@ impl Painter {
         } else {
             self.text(c, x0, cy, text::NO_WIFI, Style::Value, BAD);
         }
-        y += 190.0 + GAP;
+        y += NETWORK_HEIGHT + STATUS_GAP;
 
         // System card.
         let sy = &s.system;
         let rows = 2 + sy.disks.len();
         let height = 40.0 + CARD_PAD + rows as f32 * ROW + 92.0;
         let (x0, x1, mut cy) = self.card(c, y, height, text::SYSTEM, None);
-        let cpu_colour = if sy.cpu < 70.0 {
-            OK
-        } else if sy.cpu < 90.0 {
-            WARN
-        } else {
-            BAD
-        };
         let cpu_label = text::cpu(sy.cpus);
-        self.metric(
-            c,
-            (x0, x1, cy),
-            &cpu_label,
-            &format!("{:.0}%", sy.cpu),
-            sy.cpu / 100.0,
-            cpu_colour,
-        );
+        self.cpu_row(c, (x0, x1, cy), &cpu_label, sy.cpu);
         cy += ROW;
         let value = memory_text(sy.mem_used, sy.mem_total);
         self.metric(
@@ -298,7 +320,7 @@ impl Painter {
         );
         let caption = format!("{cpu_label} · {}", text::HISTORY);
         self.text(c, x0, cy + 64.0, &caption, Style::Small, DIM);
-        y += height + GAP;
+        y += height + STATUS_GAP;
 
         // Temperatures card: one chip per sensor.
         let temps: Vec<(&str, f64)> = sy
@@ -322,7 +344,7 @@ impl Painter {
                 self.text(c, cx, cy, &format!("{t:.0}°"), Style::Value, colour);
                 self.text(c, cx, cy + 40.0, label, Style::Small, DIM);
             }
-            y += height + GAP;
+            y += height + STATUS_GAP;
         }
 
         // Services card.
@@ -375,9 +397,10 @@ impl Painter {
         let (width, height) = (c.width() as f32, c.height() as f32);
         let part = (remaining / self.config.screen_timeout).clamp(0.0, 1.0) as f32;
         let dimming = remaining <= self.config.dim_before;
-        c.rect(Rect::new(0.0, 0.0, width, 6.0), BG);
+        let (left, span) = (MARGIN, width - 2.0 * MARGIN);
+        let timer = |end: f32| Rect::new(left, TOP + 6.0, end, TOP + 12.0);
         c.rect(
-            Rect::new(0.0, 0.0, (width * part).floor(), 6.0),
+            timer((left + span * part).floor()),
             if dimming { WARN } else { TRACK },
         );
         if dimming {
@@ -493,12 +516,12 @@ impl Painter {
         c.clear(BG);
         let (width, screen_height) = (c.width() as f32, c.height() as f32);
         let (left, right) = (MARGIN + 8.0, width - MARGIN - 8.0);
-        self.text(c, left, 40.0, text::PROCESSES, Style::Big, FG);
-        self.text_right(c, right, 52.0, &p.clock, Style::Value, ACCENT);
+        self.text(c, left, TOP + 40.0, text::PROCESSES, Style::Big, FG);
+        self.text_right(c, right, TOP + 52.0, &p.clock, Style::Value, ACCENT);
         self.text_right(
             c,
             right,
-            92.0,
+            TOP + 92.0,
             &text::tasks(p.total, p.running),
             Style::Small,
             DIM,

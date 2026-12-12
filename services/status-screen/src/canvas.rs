@@ -182,6 +182,27 @@ fn blend(dst: &mut u8, src: u8, alpha: u32) {
     *dst = ((u32::from(src) * alpha + u32::from(*dst) * (255 - alpha) + 127) / 255) as u8;
 }
 
+/// Write `old` moved by `offset` pixels, with `new` following it, into `out`, a
+/// buffer of the same size as both. A negative direction slides to the left.
+pub fn compose_slide(out: &mut [u8], old: &Canvas, new: &Canvas, offset: u32, direction: i8) {
+    let row = old.width() as usize * 4;
+    let offset = offset.min(old.width()) as usize * 4;
+    let rows = out.chunks_exact_mut(row);
+    let pages = old
+        .pixels()
+        .chunks_exact(row)
+        .zip(new.pixels().chunks_exact(row));
+    for (out, (old, new)) in rows.zip(pages) {
+        if direction < 0 {
+            out[..row - offset].copy_from_slice(&old[offset..]);
+            out[row - offset..].copy_from_slice(&new[..offset]);
+        } else {
+            out[offset..].copy_from_slice(&old[..row - offset]);
+            out[..offset].copy_from_slice(&new[row - offset..]);
+        }
+    }
+}
+
 fn rounded_path(rect: Rect, radius: f32) -> Option<SkPath> {
     let Rect { x0, y0, x1, y1 } = rect;
     let r = radius.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0).max(0.0);
@@ -230,26 +251,6 @@ impl Canvas {
     /// Both canvases must have the same size.
     pub fn copy_from(&mut self, other: &Canvas) {
         self.pixmap.data_mut().copy_from_slice(other.pixels());
-    }
-
-    /// `old` moved by `offset` pixels, `new` following it. A negative direction
-    /// slides to the left.
-    pub fn compose_slide(&mut self, old: &Canvas, new: &Canvas, offset: u32, direction: i8) {
-        let row = self.width() as usize * 4;
-        let offset = (offset.min(self.width()) as usize) * 4;
-        let rows = self.pixmap.data_mut().chunks_exact_mut(row);
-        for ((out, old), new) in rows
-            .zip(old.pixels().chunks_exact(row))
-            .zip(new.pixels().chunks_exact(row))
-        {
-            if direction < 0 {
-                out[..row - offset].copy_from_slice(&old[offset..]);
-                out[row - offset..].copy_from_slice(&new[..offset]);
-            } else {
-                out[offset..].copy_from_slice(&old[..row - offset]);
-                out[..offset].copy_from_slice(&new[row - offset..]);
-            }
-        }
     }
 
     /// Cover the whole canvas with a translucent colour.
@@ -409,11 +410,11 @@ mod tests {
         let mut new = old.clone();
         old.clear(Rgb(1, 1, 1));
         new.clear(Rgb(2, 2, 2));
-        let mut out = old.clone();
-        out.compose_slide(&old, &new, 1, -1);
-        assert_eq!([0, 2, 3].map(|x| pixel(&out, x, 0)), [1, 1, 2]);
-        out.compose_slide(&old, &new, 1, 1);
-        assert_eq!([0, 1, 3].map(|x| pixel(&out, x, 0)), [2, 1, 1]);
+        let mut out = vec![0; old.pixels().len()];
+        compose_slide(&mut out, &old, &new, 1, -1);
+        assert_eq!([0, 2, 3].map(|x| out[x * 4]), [1, 1, 2]);
+        compose_slide(&mut out, &old, &new, 1, 1);
+        assert_eq!([0, 1, 3].map(|x| out[x * 4]), [2, 1, 1]);
     }
 
     #[test]

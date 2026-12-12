@@ -5,7 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 
-use status_screen::canvas::Canvas;
+use status_screen::canvas::{Canvas, compose_slide};
 use status_screen::config::Config;
 
 use super::sys;
@@ -102,8 +102,23 @@ impl Screen {
     pub fn show(&mut self, canvas: &Canvas) {
         let pixels = canvas.pixels();
         let length = pixels.len().min(self.length);
-        // SAFETY: `memory` maps `self.length` writable bytes of the framebuffer.
-        unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), self.memory, length) };
+        self.memory()[..length].copy_from_slice(&pixels[..length]);
+        self.pan();
+    }
+
+    /// Two pages side by side, written straight to the framebuffer.
+    pub fn slide(&mut self, old: &Canvas, new: &Canvas, offset: u32, direction: i8) {
+        compose_slide(self.memory(), old, new, offset, direction);
+        self.pan();
+    }
+
+    fn memory(&mut self) -> &mut [u8] {
+        // SAFETY: `memory` maps `self.length` writable bytes of the framebuffer
+        // for as long as `self` lives.
+        unsafe { std::slice::from_raw_parts_mut(self.memory, self.length) }
+    }
+
+    fn pan(&self) {
         // Fails while the panel is blanked, which is harmless.
         unsafe {
             libc::ioctl(

@@ -61,7 +61,7 @@ struct Buffers {
     frame: Canvas,
     /// What goes to the screen.
     output: Canvas,
-    /// Destination page of a slide.
+    /// Other page, during a slide.
     incoming: Canvas,
 }
 
@@ -76,6 +76,9 @@ impl Buffers {
         })
     }
 }
+
+/// Length of the slide over a whole screen, in seconds.
+const SLIDE: f64 = 0.2;
 
 struct Daemon {
     config: Config,
@@ -100,6 +103,35 @@ impl Daemon {
         } else {
             let table = self.processes.collect(now);
             self.painter.processes(target, &table);
+        }
+    }
+
+    fn render_gauges(&mut self, page: usize, target: &mut Canvas) {
+        let now = self.now();
+        if page == 0 {
+            let cpu = self.monitor.cpu(now);
+            self.painter.cpu(target, Monitor::cpus(), cpu);
+        } else {
+            let cores = self.processes.cores(now);
+            self.painter.cores(target, &cores);
+        }
+    }
+
+    /// Move the pages from `from` to `to` pixels away from their place, slowing
+    /// down towards the end.
+    fn animate(&mut self, b: &Buffers, from: f32, to: f32, direction: i8) {
+        let width = self.screen.width() as f32;
+        let duration = SLIDE * f64::from(((to - from).abs() / width).sqrt());
+        let start = self.now();
+        loop {
+            let done = ((self.now() - start) / duration.max(1e-3)).min(1.0);
+            let eased = 1.0 - (1.0 - done).powi(3);
+            let offset = from + (to - from) * eased as f32;
+            self.screen
+                .slide(&b.frame, &b.incoming, offset.round() as u32, direction);
+            if done >= 1.0 {
+                break;
+            }
         }
     }
 
@@ -140,13 +172,35 @@ impl Daemon {
                 remaining,
             } => {
                 self.render(page, &mut b.incoming);
-                // Short horizontal slide from the old page to the new one.
-                for step in 1..4 {
-                    b.output
-                        .compose_slide(&b.frame, &b.incoming, width * step / 4, direction);
-                    self.screen.show(&b.output);
-                }
+                self.animate(&b, 0.0, width as f32, direction);
                 std::mem::swap(&mut b.frame, &mut b.incoming);
+                self.painter.countdown(&mut b.output, &b.frame, remaining);
+                self.screen.show(&b.output);
+            }
+            Action::Drag { page, dx, prepare } => {
+                if prepare {
+                    self.render(page, &mut b.incoming);
+                }
+                let direction = if dx < 0.0 { -1 } else { 1 };
+                let offset = dx.abs().round() as u32;
+                self.screen.slide(&b.frame, &b.incoming, offset, direction);
+            }
+            Action::Settle {
+                page,
+                dx,
+                commit,
+                prepare,
+                remaining,
+            } => {
+                if prepare {
+                    self.render(page, &mut b.incoming);
+                }
+                let direction = if dx < 0.0 { -1 } else { 1 };
+                let target = if commit { width as f32 } else { 0.0 };
+                self.animate(&b, dx.abs().min(width as f32), target, direction);
+                if commit {
+                    std::mem::swap(&mut b.frame, &mut b.incoming);
+                }
                 self.painter.countdown(&mut b.output, &b.frame, remaining);
                 self.screen.show(&b.output);
             }
@@ -158,10 +212,7 @@ impl Daemon {
             } => {
                 match redraw {
                     Redraw::Nothing => {}
-                    Redraw::Cores => {
-                        let cores = self.processes.cores(self.now());
-                        self.painter.cores(&mut b.frame, &cores);
-                    }
+                    Redraw::Gauges => self.render_gauges(page, &mut b.frame),
                     Redraw::Page => self.render(page, &mut b.frame),
                 }
                 match menu {

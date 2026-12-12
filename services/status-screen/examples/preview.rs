@@ -136,6 +136,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     std::fs::write(out.join("screenshot.png"), main.png()?)?;
     std::fs::write(out.join("screenshot-2.png"), second.png()?)?;
+    // Redrawing a gauge alone must give the same pixels as the whole page.
+    let mut partial = main.clone();
+    painter.cpu(&mut partial, status.system.cpus, status.system.cpu);
+    assert!(partial.pixels() == main.pixels(), "processor gauge moved");
+    let mut partial = second.clone();
+    painter.cores(&mut partial, &table.cores);
+    assert!(partial.pixels() == second.pixels(), "core gauges moved");
+
     painter.countdown(&mut output, &main, 7.0);
     std::fs::write(out.join("screenshot-dim.png"), output.png()?)?;
     painter.power_menu(&mut output, &main, 0);

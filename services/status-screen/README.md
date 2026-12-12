@@ -61,9 +61,12 @@ built the same way.
 
 ## Differences from the Python version
 
-- The status page is redrawn every half second and the process page every
-  second, instead of every 2 s; the core gauges move 10 times a second, each
-  figure covering the last half second.
+- Pages are redrawn every second instead of every 2 s; the processor gauges
+  move 10 times a second, each figure covering the last half second.
+- A page follows the finger during a swipe, and goes back if released before a
+  third of the screen without a flick.
+- A strip is left empty at the top, hidden by the corners and notch of the panel.
+- `nmcli` runs in the background, so it freezes neither gauges nor slides.
 - Text and shapes are anti-aliased; long commands are cut to the exact width.
 - `nmcli` is called at most every 10 s (at once when the address changes)
   instead of every 2 s, and the IP address is read without running `ip`.
@@ -78,5 +81,5 @@ built the same way.
 |---|---|
 | `src/ui.rs` | Wake, sleep, pages, power menu (no I/O) |
 | `src/painter.rs`, `src/canvas.rs` | Page layouts and drawing primitives |
-| `src/parse.rs`, `src/history.rs`, `src/gesture.rs` | `/proc` parsers, saved history, touch gestures |
+| `src/parse.rs`, `src/cores.rs`, `src/history.rs`, `src/gesture.rs` | `/proc` parsers, gauge averaging, saved history, touch gestures |
 | `src/linux/` | Framebuffer, input devices, sysfs, event loop |

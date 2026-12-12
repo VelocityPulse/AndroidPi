@@ -2,7 +2,7 @@
 //! machine: the caller feeds events and the clock, then applies the action.
 
 use crate::canvas::Rect;
-use crate::gesture::{EV_ABS, EV_KEY, Gesture};
+use crate::gesture::{ABS_MT_TRACKING_ID, EV_ABS, EV_KEY, Gesture};
 use crate::theme::MARGIN;
 
 pub const KEY_VOLUMEDOWN: u16 = 114;
@@ -10,13 +10,10 @@ pub const KEY_VOLUMEUP: u16 = 115;
 pub const KEY_POWER: u16 = 116;
 
 pub const PAGES: usize = 2;
-const PROCESSES_PAGE: usize = 1;
-/// Seconds between two redraws of the status page.
-const STATUS_REFRESH: f64 = 0.5;
-/// Seconds between two redraws of the process page.
-const PROCESSES_REFRESH: f64 = 1.0;
-/// Seconds between two redraws of its core gauges alone.
-const CORES_REFRESH: f64 = 0.1;
+/// Seconds between two redraws of a page.
+const REFRESH: f64 = 1.0;
+/// Seconds between two redraws of its processor gauges alone.
+const GAUGE_REFRESH: f64 = 0.1;
 /// Seconds on the power button to open the power menu.
 const LONG_PRESS: f64 = 2.5;
 /// The power menu closes itself after this idle time.
@@ -70,6 +67,17 @@ pub enum Action {
         direction: i8,
         remaining: f64,
     },
+    /// The page follows the finger, `dx` pixels away from its place, and
+    /// `page` comes in behind it. `prepare` asks to draw that page first.
+    Drag { page: usize, dx: f32, prepare: bool },
+    /// The finger lifted: finish the slide to `page` if `commit`, else go back.
+    Settle {
+        page: usize,
+        dx: f32,
+        commit: bool,
+        prepare: bool,
+        remaining: f64,
+    },
     /// Show the current page, `menu` keeps the menu on top of it.
     Show {
         page: usize,
@@ -84,8 +92,8 @@ pub enum Action {
 pub enum Redraw {
     /// Only the sleep countdown changed.
     Nothing,
-    /// The core gauges of the process page.
-    Cores,
+    /// The processor gauges.
+    Gauges,
     Page,
 }
 
@@ -96,6 +104,9 @@ struct Events {
     short_power: bool,
     turn: i8,
     tap: Option<(f32, f32)>,
+    drag: Option<f32>,
+    /// (dx, commit).
+    drop: Option<(f32, bool)>,
     menu_move: i8,
 }
 
@@ -109,7 +120,11 @@ pub struct Ui {
     has_frame: bool,
     deadline: f64,
     last_render: f64,
-    last_cores: f64,
+    last_gauges: f64,
+    /// The page is following the finger.
+    dragging: bool,
+    /// The current touch woke the screen up, so it does nothing else.
+    ignore_touch: bool,
     /// Time the power button went down, while held.
     power_down_at: Option<f64>,
     long_fired: bool,
@@ -133,7 +148,9 @@ impl Ui {
             has_frame: false,
             deadline: 0.0,
             last_render: 0.0,
-            last_cores: 0.0,
+            last_gauges: 0.0,
+            dragging: false,
+            ignore_touch: false,
             power_down_at: None,
             long_fired: false,
             woke_by_press: false,
@@ -157,6 +174,9 @@ impl Ui {
     pub fn event(&mut self, kind: u16, code: u16, value: i32, now: f64) {
         if kind == EV_ABS {
             self.events.activity = true;
+            if code == ABS_MT_TRACKING_ID && value >= 0 {
+                self.ignore_touch = !self.screen_on;
+            }
         }
         if kind != EV_KEY || value == 2 {
             return; // autorepeat is ignored
@@ -186,24 +206,19 @@ impl Ui {
     }
 
     pub fn gesture(&mut self, gesture: Gesture) {
+        if self.ignore_touch {
+            return;
+        }
         match gesture {
-            Gesture::Swipe(direction) if self.events.turn == 0 => self.events.turn = direction,
-            Gesture::Swipe(_) => {}
+            Gesture::Drag(dx) => self.events.drag = Some(dx),
+            Gesture::Drop { dx, commit } => self.events.drop = Some((dx, commit)),
             Gesture::Tap(x, y) => self.events.tap = Some((x, y)),
         }
     }
 
-    fn refresh(&self) -> f64 {
-        if self.page == PROCESSES_PAGE {
-            PROCESSES_REFRESH
-        } else {
-            STATUS_REFRESH
-        }
-    }
-
-    /// Whether core gauges are visible and moving.
-    fn live_cores(&self) -> bool {
-        self.screen_on && self.has_frame && self.page == PROCESSES_PAGE && self.menu.is_none()
+    /// Whether processor gauges are visible and moving.
+    fn live_gauges(&self) -> bool {
+        self.screen_on && self.has_frame && self.menu.is_none() && !self.dragging
     }
 
     /// How long the caller may wait for input, in seconds.
@@ -213,9 +228,9 @@ impl Ui {
             // Wake up for the next redraw, the dim threshold and the deadline;
             // the countdown needs at least one redraw per second.
             let step = if remaining <= self.dim_before {
-                self.refresh().min(1.0)
+                REFRESH.min(1.0)
             } else {
-                self.refresh().min(remaining - self.dim_before)
+                REFRESH.min(remaining - self.dim_before)
             };
             step.min(remaining).max(0.05)
         } else {
@@ -226,10 +241,10 @@ impl Ui {
         {
             timeout = timeout.min(LONG_PRESS - (now - down)).max(0.05);
         }
-        if self.live_cores() {
+        if self.live_gauges() {
             // Counted from the last redraw, so that drawing does not slow it down.
             timeout = timeout
-                .min(self.last_cores + CORES_REFRESH - now)
+                .min(self.last_gauges + GAUGE_REFRESH - now)
                 .max(0.005);
         }
         timeout
@@ -237,6 +252,7 @@ impl Ui {
 
     fn open_menu(&mut self, now: f64) {
         self.menu = Some(CANCEL);
+        self.dragging = false;
         self.menu_since = now;
     }
 
@@ -245,6 +261,7 @@ impl Ui {
         self.page = 0;
         self.has_frame = false;
         self.menu = None;
+        self.dragging = false;
         Action::Sleep
     }
 
@@ -274,6 +291,7 @@ impl Ui {
                 self.screen_on = true;
                 // The wake-up gesture must not act as well.
                 (events.turn, events.tap) = (0, None);
+                (events.drag, events.drop) = (None, None);
             }
         }
 
@@ -321,26 +339,56 @@ impl Ui {
             return Action::Idle;
         }
         let remaining = self.deadline - now;
+        // With two pages, the other one comes from whichever side.
+        let other = (self.page + 1) % PAGES;
+        if let Some((dx, commit)) = events.drop
+            && self.has_frame
+        {
+            let prepare = !std::mem::take(&mut self.dragging);
+            if commit {
+                self.page = other;
+                // The new page is rendered by the slide itself.
+                (self.last_render, self.last_gauges) = (now, now);
+            }
+            return Action::Settle {
+                page: other,
+                dx,
+                commit,
+                prepare,
+                remaining,
+            };
+        }
+        if let Some(dx) = events.drag
+            && self.has_frame
+        {
+            let prepare = !std::mem::replace(&mut self.dragging, true);
+            return Action::Drag {
+                page: other,
+                dx,
+                prepare,
+            };
+        }
+        if self.dragging {
+            return Action::Idle; // a finger holding still keeps what is shown
+        }
         if events.turn != 0 && self.has_frame {
-            let offset = if events.turn < 0 { 1 } else { PAGES - 1 };
-            self.page = (self.page + offset) % PAGES;
-            // The new page is rendered by the slide itself.
-            (self.last_render, self.last_cores) = (now, now);
+            self.page = other;
+            (self.last_render, self.last_gauges) = (now, now);
             return Action::Turn {
                 page: self.page,
                 direction: events.turn,
                 remaining,
             };
         }
-        // Redraw the data at the pace of the page; in between (countdown ticks)
-        // only the overlay changes.
-        let redraw = if !self.has_frame || now - self.last_render >= self.refresh() - 0.05 {
+        // Redraw the data at its pace; in between (countdown ticks) only the
+        // overlay changes.
+        let redraw = if !self.has_frame || now - self.last_render >= REFRESH - 0.05 {
             self.has_frame = true;
-            (self.last_render, self.last_cores) = (now, now);
+            (self.last_render, self.last_gauges) = (now, now);
             Redraw::Page
-        } else if self.live_cores() && now - self.last_cores >= CORES_REFRESH - 0.005 {
-            self.last_cores = now;
-            Redraw::Cores
+        } else if self.live_gauges() && now - self.last_gauges >= GAUGE_REFRESH - 0.005 {
+            self.last_gauges = now;
+            Redraw::Gauges
         } else {
             Redraw::Nothing
         };
@@ -409,31 +457,34 @@ mod tests {
     #[test]
     fn countdown_ticks_do_not_reload_data() {
         let mut ui = awake();
-        assert_eq!(redraw_at(&mut ui, 100.2), Redraw::Nothing);
-        assert_eq!(redraw_at(&mut ui, 100.5), Redraw::Page);
-        assert_eq!(ui.timeout(105.0, 60.0), STATUS_REFRESH);
-        assert_eq!(ui.timeout(125.0, 60.0), STATUS_REFRESH);
+        assert_eq!(redraw_at(&mut ui, 100.05), Redraw::Nothing);
+        assert_eq!(redraw_at(&mut ui, 101.0), Redraw::Page);
     }
 
     #[test]
-    fn process_page_has_fast_core_gauges() {
+    fn gauges_move_ten_times_a_second_on_both_pages() {
         let mut ui = awake();
-        press(&mut ui, KEY_VOLUMEDOWN, 101.0);
-        assert!((ui.timeout(101.14, 60.0) - 0.06).abs() < 1e-9);
-        let redraws: Vec<Redraw> = (1..=20)
-            .map(|i| redraw_at(&mut ui, 101.1 + f64::from(i) * 0.1))
-            .collect();
-        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Page).count(), 2);
-        assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Cores).count(), 18);
+        for (start, page) in [(101.0, 0), (105.0, 1)] {
+            if page == 1 {
+                press(&mut ui, KEY_VOLUMEDOWN, 104.0);
+            }
+            assert_eq!(redraw_at(&mut ui, start), Redraw::Page);
+            assert!((ui.timeout(start + 0.04, 60.0) - 0.06).abs() < 1e-9);
+            let redraws: Vec<Redraw> = (1..=20)
+                .map(|i| redraw_at(&mut ui, start + f64::from(i) * 0.1))
+                .collect();
+            assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Page).count(), 2);
+            assert_eq!(redraws.iter().filter(|&&r| r == Redraw::Gauges).count(), 18);
+        }
         // Not under the power menu.
-        ui.event(EV_ABS, 0x39, -1, 104.0);
+        ui.event(EV_ABS, ABS_MT_TRACKING_ID, -1, 108.0);
         ui.gesture(Gesture::Tap(652.0, 1500.0));
-        ui.step(104.0);
-        assert!(ui.timeout(104.0, 60.0) > CORES_REFRESH);
+        ui.step(108.0);
+        assert!(ui.timeout(108.0, 60.0) > GAUGE_REFRESH);
     }
 
     #[test]
-    fn volume_and_swipe_turn_pages() {
+    fn volume_keys_turn_pages() {
         let mut ui = awake();
         assert!(matches!(
             press(&mut ui, KEY_VOLUMEDOWN, 101.0),
@@ -443,10 +494,8 @@ mod tests {
                 ..
             }
         ));
-        ui.event(EV_ABS, 0x39, -1, 102.0);
-        ui.gesture(Gesture::Swipe(-1));
         assert!(matches!(
-            ui.step(102.0),
+            press(&mut ui, KEY_VOLUMEUP, 102.0),
             Action::Turn {
                 page: 0,
                 direction: -1,
@@ -455,12 +504,70 @@ mod tests {
         ));
     }
 
+    fn finger(ui: &mut Ui, gesture: Gesture, now: f64) -> Action {
+        ui.event(EV_ABS, 0x35, 1, now);
+        ui.gesture(gesture);
+        ui.step(now)
+    }
+
     #[test]
-    fn wake_up_gesture_does_not_act() {
+    fn page_follows_the_finger() {
+        let mut ui = awake();
+        let drag = |prepare, dx| Action::Drag {
+            page: 1,
+            dx,
+            prepare,
+        };
+        let first = finger(&mut ui, Gesture::Drag(-40.0), 101.0);
+        assert_eq!(first, drag(true, -40.0));
+        let next = finger(&mut ui, Gesture::Drag(-90.0), 101.1);
+        assert_eq!(next, drag(false, -90.0));
+        // Holding still redraws nothing over the slide.
+        assert_eq!(ui.step(103.0), Action::Idle);
+        let release = Gesture::Drop {
+            dx: -90.0,
+            commit: false,
+        };
+        assert!(matches!(
+            finger(&mut ui, release, 103.1),
+            Action::Settle {
+                commit: false,
+                prepare: false,
+                ..
+            }
+        ));
+        assert!(matches!(ui.step(104.2), Action::Show { page: 0, .. }));
+        // A flick read in one go has no drag before the drop.
+        let flick = Gesture::Drop {
+            dx: 120.0,
+            commit: true,
+        };
+        assert!(matches!(
+            finger(&mut ui, flick, 105.0),
+            Action::Settle {
+                page: 1,
+                commit: true,
+                prepare: true,
+                ..
+            }
+        ));
+        assert!(matches!(ui.step(106.1), Action::Show { page: 1, .. }));
+    }
+
+    #[test]
+    fn wake_up_touch_does_not_act() {
         let mut ui = ui();
-        ui.event(EV_ABS, 0x39, -1, 100.0);
-        ui.gesture(Gesture::Tap(652.0, 1500.0)); // on the power icon
+        ui.event(EV_ABS, ABS_MT_TRACKING_ID, 7, 100.0);
         assert!(matches!(ui.step(100.0), Action::Show { menu: None, .. }));
+        // The same finger keeps moving once the screen is on.
+        let moving = finger(&mut ui, Gesture::Drag(200.0), 100.1);
+        assert!(matches!(moving, Action::Show { .. }));
+        let lifted = finger(&mut ui, Gesture::Tap(652.0, 1500.0), 100.2);
+        assert!(matches!(lifted, Action::Show { menu: None, .. }));
+        // The next one works.
+        ui.event(EV_ABS, ABS_MT_TRACKING_ID, 8, 101.0);
+        let next = finger(&mut ui, Gesture::Drag(200.0), 101.0);
+        assert!(matches!(next, Action::Drag { .. }));
     }
 
     #[test]
@@ -468,7 +575,9 @@ mod tests {
         let mut ui = ui();
         ui.event(EV_KEY, KEY_POWER, 1, 100.0);
         ui.step(100.0);
-        assert_eq!(ui.timeout(102.0, 60.0), 0.5);
+        // The next wake-up is in time for the long press.
+        ui.step(102.45);
+        assert!((ui.timeout(102.45, 60.0) - 0.05).abs() < 1e-9);
         assert_eq!(ui.step(102.5), Action::Menu { selected: CANCEL });
         ui.event(EV_KEY, KEY_POWER, 0, 103.0);
         assert_eq!(ui.step(103.0), Action::Menu { selected: CANCEL });

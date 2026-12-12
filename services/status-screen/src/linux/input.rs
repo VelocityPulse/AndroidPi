@@ -67,26 +67,29 @@ impl Input {
         self.file.as_raw_fd()
     }
 
-    /// Hand the pending events to `handle`; what does not fit in one read is
-    /// picked up at the next poll.
+    /// Hand all the pending events to `handle`, so that a sliding page never
+    /// lags behind the finger.
     pub fn read(&mut self, mut handle: impl FnMut(Event)) {
         let mut buffer = [0u8; EVENT_SIZE * 64];
-        let Ok(read) = self.file.read(&mut buffer) else {
-            return;
-        };
-        for chunk in buffer[..read].as_chunks::<EVENT_SIZE>().0 {
-            // SAFETY: the chunk has the size of input_event, a plain C struct.
-            let raw = unsafe { chunk.as_ptr().cast::<libc::input_event>().read_unaligned() };
-            let gesture = self
-                .touch
-                .as_mut()
-                .and_then(|t| t.feed(raw.type_, raw.code, raw.value));
-            handle(Event {
-                type_: raw.type_,
-                code: raw.code,
-                value: raw.value,
-                gesture,
-            });
+        while let Ok(read) = self.file.read(&mut buffer) {
+            for chunk in buffer[..read].as_chunks::<EVENT_SIZE>().0 {
+                // SAFETY: the chunk has the size of input_event, a plain C struct.
+                let raw = unsafe { chunk.as_ptr().cast::<libc::input_event>().read_unaligned() };
+                let time = raw.time.tv_sec as f64 + raw.time.tv_usec as f64 * 1e-6;
+                let gesture = self
+                    .touch
+                    .as_mut()
+                    .and_then(|t| t.feed(raw.type_, raw.code, raw.value, time));
+                handle(Event {
+                    type_: raw.type_,
+                    code: raw.code,
+                    value: raw.value,
+                    gesture,
+                });
+            }
+            if read < buffer.len() {
+                break;
+            }
         }
     }
 }
