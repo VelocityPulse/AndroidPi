@@ -12,7 +12,7 @@ Principles:
 
 | Device | Folder | State |
 |---|---|---|
-| Samsung Galaxy A20e (SM-A202F, Exynos 7884) | [`devices/samsung-a20e/`](devices/samsung-a20e/) | postmarketOS boots; Wi-Fi, SSH, charge limit and status screen work. Port not clean yet (see [state](devices/samsung-a20e/notes/state.md)). |
+| Samsung Galaxy A20e (SM-A202F, Exynos 7884) | [`devices/samsung-a20e/`](devices/samsung-a20e/) | Running: postmarketOS with a kernel built from sources; Wi-Fi, SSH, charge limit and status screen work (see [state](devices/samsung-a20e/notes/state.md)). |
 | Samsung Galaxy S20 FE | — | Not started yet. |
 
 ## Repository layout

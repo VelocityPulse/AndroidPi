@@ -4,7 +4,7 @@
 
 TWRP in RECOVERY provides a root shell over adb. An attempt takes 30 s of PC time and one key combination.
 
-1. Build the image (WSL, `pmbootstrap --as-root chroot -r -- mkinitfs`, then `devices/samsung-a20e/scripts/make-bootimg.py` when mixing kernel and ramdisk).
+1. Build the image (`devices/samsung-a20e/scripts/build-boot.sh`, or `make-bootimg.py` alone when mixing kernel and ramdisk for a test).
 2. `adb push image /tmp/boot.img`, then `dd if=/tmp/boot.img of=/dev/block/mmcblk0p15 bs=1048576`, checking the md5 read back.
 3. `adb reboot`, then watch USB from Windows (`Get-PnpDevice`, VID_04E8) for **at least 3 to 4 minutes**.
 4. Back to TWRP: **Volume down + Power** until it shuts off, then immediately **Volume up + Power** until the logo.
